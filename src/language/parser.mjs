@@ -37,7 +37,8 @@ class Parser {
   consume(value, message) {
     const token = this.current();
     if (value !== undefined && !this.at(value)) {
-      this.fail("P100", message ?? `Expected '${value}', found '${token.value}'.`);
+      this.fail("P100", message ?? `Expected '${value}', found '${token.value}'.`,
+        value === "<eof>" ? "Move additional workflows to separate files." : `Insert '${value}' here.`);
     }
     this.index += 1;
     return token;
@@ -46,7 +47,7 @@ class Parser {
   identifier(message = "Expected an identifier.") {
     const token = this.current();
     if (token.type !== "identifier") {
-      this.fail("P101", message);
+      this.fail("P101", message, "Use an unquoted identifier starting with a letter or underscore.");
     }
     this.index += 1;
     return token;
@@ -67,10 +68,10 @@ class Parser {
         this.fail("P109", "Late workflow declaration.", "Move input and grants before workflow statements.");
       }
       if (this.at("input")) {
-        if (input) this.fail("P102", "A workflow may declare input only once.");
+        if (input) this.fail("P102", "A workflow may declare input only once.", "Merge the input fields into one block.");
         input = this.parseSchemaBlock();
       } else if (this.at("grants")) {
-        if (grants) this.fail("P103", "A workflow may declare grants only once.");
+        if (grants) this.fail("P103", "A workflow may declare grants only once.", "Merge the grants into one block.");
         grants = this.parseGrants();
       } else {
         statements.push(this.parseStatement());
@@ -154,6 +155,7 @@ class Parser {
     return this.fail(
       "P105",
       "A let binding must introduce an observation or validation.",
+      "Use observe or validate after the equals sign.",
     );
   }
 
@@ -276,7 +278,8 @@ class Parser {
         location: token.location,
       };
     }
-    return this.fail("P107", `Expected an expression, found '${token.value}'.`);
+    return this.fail("P107", `Expected an expression, found '${token.value}'.`,
+      "Supply a literal, reference, record or comparison.");
   }
 
   /** @returns {RecordExpression} */
@@ -308,13 +311,13 @@ class Parser {
   consumeString(message) {
     const token = this.current();
     if (token.type !== "string") {
-      this.fail("P108", message);
+      this.fail("P108", message, "Supply a unique label in double quotes before the operation name.");
     }
     this.index += 1;
     return token;
   }
 
-  /** @param {string} code @param {string} message @param {string} [repair] @returns {never} */
+  /** @param {string} code @param {string} message @param {string} repair @returns {never} */
   fail(code, message, repair) {
     throw new ParseFailure(diagnostic({
       code,

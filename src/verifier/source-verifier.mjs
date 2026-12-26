@@ -84,6 +84,7 @@ export function verifyProgram(ast, catalog) {
           code: "W200",
           severity: "warning",
           message: `Validation source '${statement.source}' is already untainted.`,
+          repair: "Keep the validation if it enforces an additional business rule.",
           location: statement.location,
         });
       }

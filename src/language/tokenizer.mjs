@@ -58,10 +58,11 @@ export function tokenize(source) {
         }
         if (current === "\\") {
           if (offset === source.length) break;
+          const escapeLocation = { line, column: column - 1, offset: offset - 1 };
           const escaped = escapes.get(advance());
           if (escaped === undefined) {
             diagnostics.push(diagnostic({
-              code: "P004", message: "Unsupported string escape.", location: start,
+              code: "P004", message: "Unsupported string escape.", location: escapeLocation,
               repair: "Escape only quotes, backslashes, newlines, returns, or tabs.",
             }));
           } else value += escaped;
@@ -73,6 +74,7 @@ export function tokenize(source) {
         diagnostics.push(diagnostic({
           code: "P001",
           message: "Unterminated string literal.",
+          repair: "Close the string with a double quote.",
           location: start,
         }));
       } else {
@@ -126,12 +128,15 @@ export function tokenize(source) {
       continue;
     }
 
+    const point = source.codePointAt(offset);
+    const unexpected = point && point > 0xffff ? String.fromCodePoint(point) : char;
     diagnostics.push(diagnostic({
       code: "P003",
-      message: `Unexpected character '${char}'.`,
+      message: `Unexpected character '${unexpected}'.`,
+      repair: "Remove this character or put literal text in double quotes.",
       location: start,
     }));
-    advance();
+    for (let i = 0; i < unexpected.length; i++) advance();
   }
 
   tokens.push({

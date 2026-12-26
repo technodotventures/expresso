@@ -63,3 +63,23 @@ test("comments and source locations handle all common line endings", () => {
     assert.equal(result.diagnostics[0]?.location?.column, 1);
   }
 });
+
+test("syntax diagnostics identify the offending token and give repair guidance", () => {
+  const source = String.raw`workflow W { action "issue-\q" a {} }`;
+  const escape = parse(source).diagnostics[0];
+  assert.equal(escape?.code, "P004");
+  assert.equal(escape?.location?.offset, source.indexOf("\\"));
+  const unicode = parse("workflow 🎟 {}");
+  assert.equal(unicode.diagnostics.length, 1);
+  assert.match(unicode.diagnostics[0]?.message ?? "", /🎟/);
+  for (const program of [
+    "", "workflow 123 {}", "workflow W {} workflow X {}", 'workflow W { action "test',
+    "workflow W { input {} input {} }", "workflow W { grants {} grants {} }",
+    "workflow W { let v = import }", "workflow W { action a {} }",
+    'workflow W { action "a" a { identity } }',
+  ]) {
+    const { diagnostics } = parse(program);
+    assert.ok(diagnostics.length > 0);
+    assert.ok(diagnostics.every(item => item.location && item.repair), program);
+  }
+});

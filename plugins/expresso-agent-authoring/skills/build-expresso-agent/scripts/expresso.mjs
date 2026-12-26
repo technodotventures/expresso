@@ -218,12 +218,13 @@ function tokenize(source) {
         if (current === "\\") {
           if (offset === source.length)
             break;
+          const escapeLocation = { line, column: column - 1, offset: offset - 1 };
           const escaped = escapes.get(advance());
           if (escaped === undefined) {
             diagnostics.push(diagnostic({
               code: "P004",
               message: "Unsupported string escape.",
-              location: start,
+              location: escapeLocation,
               repair: "Escape only quotes, backslashes, newlines, returns, or tabs."
             }));
           } else
@@ -236,6 +237,7 @@ function tokenize(source) {
         diagnostics.push(diagnostic({
           code: "P001",
           message: "Unterminated string literal.",
+          repair: "Close the string with a double quote.",
           location: start
         }));
       } else {
@@ -286,12 +288,16 @@ function tokenize(source) {
         add(value === "=" ? "punctuation" : "operator", value, start);
       continue;
     }
+    const point = source.codePointAt(offset);
+    const unexpected = point && point > 65535 ? String.fromCodePoint(point) : char;
     diagnostics.push(diagnostic({
       code: "P003",
-      message: `Unexpected character '${char}'.`,
+      message: `Unexpected character '${unexpected}'.`,
+      repair: "Remove this character or put literal text in double quotes.",
       location: start
     }));
-    advance();
+    for (let i = 0;i < unexpected.length; i++)
+      advance();
   }
   tokens.push({
     type: "eof",
@@ -328,7 +334,7 @@ class Parser {
   consume(value, message) {
     const token = this.current();
     if (value !== undefined && !this.at(value)) {
-      this.fail("P100", message ?? `Expected '${value}', found '${token.value}'.`);
+      this.fail("P100", message ?? `Expected '${value}', found '${token.value}'.`, value === "<eof>" ? "Move additional workflows to separate files." : `Insert '${value}' here.`);
     }
     this.index += 1;
     return token;
@@ -336,7 +342,7 @@ class Parser {
   identifier(message = "Expected an identifier.") {
     const token = this.current();
     if (token.type !== "identifier") {
-      this.fail("P101", message);
+      this.fail("P101", message, "Use an unquoted identifier starting with a letter or underscore.");
     }
     this.index += 1;
     return token;
@@ -354,11 +360,11 @@ class Parser {
       }
       if (this.at("input")) {
         if (input)
-          this.fail("P102", "A workflow may declare input only once.");
+          this.fail("P102", "A workflow may declare input only once.", "Merge the input fields into one block.");
         input = this.parseSchemaBlock();
       } else if (this.at("grants")) {
         if (grants)
-          this.fail("P103", "A workflow may declare grants only once.");
+          this.fail("P103", "A workflow may declare grants only once.", "Merge the grants into one block.");
         grants = this.parseGrants();
       } else {
         statements.push(this.parseStatement());
@@ -429,7 +435,7 @@ class Parser {
       return this.parseObserve(binding, start.location);
     if (this.at("validate"))
       return this.parseValidate(binding, start.location);
-    return this.fail("P105", "A let binding must introduce an observation or validation.");
+    return this.fail("P105", "A let binding must introduce an observation or validation.", "Use observe or validate after the equals sign.");
   }
   parseObserve(binding, location) {
     this.consume("observe");
@@ -541,7 +547,7 @@ class Parser {
         location: token.location
       };
     }
-    return this.fail("P107", `Expected an expression, found '${token.value}'.`);
+    return this.fail("P107", `Expected an expression, found '${token.value}'.`, "Supply a literal, reference, record or comparison.");
   }
   parseRecord() {
     if (++this.depth > maxRecordDepth) {
@@ -566,7 +572,7 @@ class Parser {
   consumeString(message) {
     const token = this.current();
     if (token.type !== "string") {
-      this.fail("P108", message);
+      this.fail("P108", message, "Supply a unique label in double quotes before the operation name.");
     }
     this.index += 1;
     return token;
@@ -854,6 +860,7 @@ function verifyProgram(ast, catalog) {
           code: "W200",
           severity: "warning",
           message: `Validation source '${statement.source}' is already untainted.`,
+          repair: "Keep the validation if it enforces an additional business rule.",
           location: statement.location
         });
       }
