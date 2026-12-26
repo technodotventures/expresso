@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { foundation, operation } from "./helpers.mjs";
+import { compileExample, operation } from "./helpers.mjs";
 import { test, onTestFinished } from "bun:test";
 import { fixtureAdapter } from "../src/harness/adapters.mjs";
 import { loadTasks, runExperiment } from "../src/harness/run.mjs";
@@ -24,7 +24,7 @@ test("captures diagnostics and repair rounds in the generate-check-repair loop",
 });
 
 test("stops on an unknown contract and isolates the trusted catalog from adapters", async () => {
-  const { source, catalog } = await foundation();
+  const { source, catalog } = await compileExample();
   const directory = await mkdtemp(resolve(tmpdir(), "expresso-experiment-"));
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
   operation(catalog, "payments.refund").recovery = {
@@ -63,7 +63,7 @@ test("rejects invalid rounds, duplicate tasks and missing fixture inputs", async
 });
 
 test("stops on missing provider evidence even if an adapter guesses a stronger mode", async () => {
-  const { source, catalog } = await foundation();
+  const { source, catalog } = await compileExample();
   const directory = await mkdtemp(resolve(tmpdir(), "expresso-blocked-"));
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
   operation(catalog, "payments.refund").recovery = {
@@ -90,7 +90,7 @@ test("stops on missing provider evidence even if an adapter guesses a stronger m
 });
 
 test("allows repair when the authoritative catalog supplies a known mode", async () => {
-  const { source } = await foundation();
+  const { source } = await compileExample();
   const loaded = await loadTasks("experiments/tasks.json");
   const report = await runExperiment({
     ...loaded,

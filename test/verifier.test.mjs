@@ -3,10 +3,10 @@ import { test } from "bun:test";
 import { parse } from "../src/language/parser.mjs";
 import { verifyProgram } from "../src/verifier/source-verifier.mjs";
 import { verifyIR } from "../src/verifier/ir-verifier.mjs";
-import { fixture, foundation, operation } from "./helpers.mjs";
+import { fixture, compileExample, operation } from "./helpers.mjs";
 
 test("accepts a validated, identity-stable action", async () => {
-  const { parsed, catalog } = await foundation();
+  const { parsed, catalog } = await compileExample();
   assert.ok(parsed.ast);
   const result = verifyProgram(parsed.ast, catalog);
   assert.equal(result.executable, true);
@@ -15,7 +15,7 @@ test("accepts a validated, identity-stable action", async () => {
 
 test("rejects observed action input, observed identity, wrong recovery, and missing reconciliation grant", async () => {
   const source = await fixture("experiments/fixtures/refund.invalid.expresso");
-  const { catalog } = await foundation();
+  const { catalog } = await compileExample();
   const parsed = parse(source);
   assert.ok(parsed.ast);
   const result = verifyProgram(parsed.ast, catalog);
@@ -27,7 +27,7 @@ test("rejects observed action input, observed identity, wrong recovery, and miss
 });
 
 test("admits recovery unknown but blocks execution", async () => {
-  const { source, catalog } = await foundation();
+  const { source, catalog } = await compileExample();
   const unknownSource = source.replace("recovery reconcile", "recovery unknown");
   const unknownCatalog = structuredClone(catalog);
   operation(unknownCatalog, "payments.refund").recovery = {
@@ -43,7 +43,7 @@ test("admits recovery unknown but blocks execution", async () => {
 });
 
 test("runtime IR verifier rejects a removed provider identity", async () => {
-  const { catalog, compiled } = await foundation();
+  const { catalog, compiled } = await compileExample();
   const ir = structuredClone(compiled.ir);
   const action = ir.steps.find(step => step.kind === "action");
   assert.ok(action);
@@ -54,7 +54,7 @@ test("runtime IR verifier rejects a removed provider identity", async () => {
 });
 
 test("runtime IR verifier catches a tampered observe-to-action flow", async () => {
-  const { catalog, compiled } = await foundation();
+  const { catalog, compiled } = await compileExample();
   const ir = structuredClone(compiled.ir);
   const action = ir.steps.find((step) => step.kind === "action");
   assert.ok(action);
@@ -78,7 +78,7 @@ test("runtime IR verifier catches a tampered observe-to-action flow", async () =
 });
 
 test("runtime IR verifier requires host grants independent of declarations", async () => {
-  const { catalog, compiled } = await foundation();
+  const { catalog, compiled } = await compileExample();
   const result = verifyIR(compiled.ir, catalog, {
     runtimeGrants: ["ai.propose_refund"],
   });
@@ -87,7 +87,7 @@ test("runtime IR verifier requires host grants independent of declarations", asy
 });
 
 test("verifies catalog structure and recovery evidence even for in-memory callers", async () => {
-  const { parsed, compiled, catalog } = await foundation();
+  const { parsed, compiled, catalog } = await compileExample();
   assert.ok(parsed.ast);
   const refund = operation(catalog, "payments.refund");
   for (const invalid of [
@@ -106,7 +106,7 @@ test("verifies catalog structure and recovery evidence even for in-memory caller
 });
 
 test("rejects shadowing, blank labels, undeclared input and unrelated observations", async () => {
-  const { catalog, source } = await foundation();
+  const { catalog, source } = await compileExample();
   for (const [program, code] of /** @type {const} */ ([
     [source.replace("let proposal", "let input"), "E109"],
     [source.replace("let refund", "let proposal"), "E109"],
@@ -124,7 +124,7 @@ test("rejects shadowing, blank labels, undeclared input and unrelated observatio
 });
 
 test("checks nested IR shape, literal ranges, paths and schema before semantic analysis", async () => {
-  const { catalog, compiled: { ir } } = await foundation();
+  const { catalog, compiled: { ir } } = await compileExample();
   const [observe, validate, action] = ir.steps;
   const cycle = { type: "RecordExpression", fields: {} };
   Object.assign(cycle.fields, { cycle });
@@ -148,7 +148,7 @@ test("checks nested IR shape, literal ranges, paths and schema before semantic a
 });
 
 test("compiled workflows own their data and survive a JSON round trip", async () => {
-  const { parsed, compiled, catalog } = await foundation();
+  const { parsed, compiled, catalog } = await compileExample();
   delete parsed.ast.input.fields.case_id;
   parsed.ast.statements.splice(0);
   const restored = JSON.parse(JSON.stringify(compiled.ir));
@@ -157,7 +157,7 @@ test("compiled workflows own their data and survive a JSON round trip", async ()
 });
 
 test("operation kind errors never suggest an observation mode for an action", async () => {
-  const { source, catalog } = await foundation();
+  const { source, catalog } = await compileExample();
   const { ast } = parse(source.replaceAll("payments.refund", "ai.propose_refund"));
   assert.ok(ast);
   const result = verifyProgram(ast, catalog);
@@ -165,7 +165,7 @@ test("operation kind errors never suggest an observation mode for an action", as
 });
 
 test("repair details contain only the provider facts needed for authoring", async () => {
-  const { catalog } = await foundation();
+  const { catalog } = await compileExample();
   Object.assign(operation(catalog, "payments.refund").recovery.evidence, { internal: "omit-this" });
   const { ast } = parse(await fixture("experiments/fixtures/refund.invalid.expresso"));
   assert.ok(ast);
@@ -175,7 +175,7 @@ test("repair details contain only the provider facts needed for authoring", asyn
 });
 
 test("tracks closed record fields and scalar types through validation and IR verification", async () => {
-  const { source, catalog, compiled } = await foundation();
+  const { source, catalog, compiled } = await compileExample();
   for (const [from, to, code] of /** @type {const} */ ([
     ["identity refund.refund_id", "identity refund.missing", "E110"],
     ["identity refund.refund_id", "identity refund.order_id.length", "E110"],
@@ -197,7 +197,7 @@ test("tracks closed record fields and scalar types through validation and IR ver
 });
 
 test("preserves dynamic fields while checking nested records and validated aliases", async () => {
-  const { catalog } = await foundation();
+  const { catalog } = await compileExample();
   const source = `workflow Shapes {
     input { name: secret data: any enabled: boolean }
     let first = validate input {

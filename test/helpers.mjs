@@ -1,20 +1,18 @@
 import assert from "node:assert/strict";
-import { compile } from "../src/compiler/compile.mjs";
-import { parse } from "../src/language/parser.mjs";
-import { loadCatalog } from "../src/providers/catalog.mjs";
+import { compile, loadCatalog, parse } from "../src/index.mjs";
 
 /** @param {string} path */
 export function fixture(path) {
   return Bun.file(path).text();
 }
 
-export async function foundation() {
-  const source = await fixture("examples/refund.expresso");
+export async function compileExample(name = "refund") {
+  const source = await fixture(`examples/${name}.expresso`);
   const catalog = await loadCatalog("providers/catalog.json");
   const parsed = parse(source);
-  if (!parsed.ast) throw new Error("Foundation example did not parse.");
+  if (!parsed.ast) throw new Error("Workflow example did not parse.");
   const compiled = compile(parsed.ast, catalog, { source });
-  if (!compiled.executable || !compiled.ir) throw new Error("Foundation example did not compile.");
+  if (!compiled.executable || !compiled.ir) throw new Error("Workflow example did not compile.");
   return { source, catalog, parsed: { ...parsed, ast: parsed.ast }, compiled: { ...compiled, ir: compiled.ir } };
 }
 
