@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { runScript } from "./helpers.mjs";
 import { link, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { onTestFinished, test } from "bun:test";
 
 const cli = resolve("src/cli.mjs");
@@ -38,6 +38,17 @@ test("initializes a named project and resolves its adjacent catalog", async () =
   assert.match(initialized.stdout, /sample.*expresso.*refund\.expresso/s);
 
   const checked = await runScript([cli, "check", "sample/expresso/refund.expresso"], project);
+  assert.match(checked.stdout, /VERIFIED/);
+});
+
+test("init prints a usable check command for special characters and leading dashes", async () => {
+  const project = await mkdtemp(resolve(tmpdir(), "expresso-cli-quoted-"));
+  onTestFinished(() => rm(project, { recursive: true, force: true }));
+  const name = "-demo $HOME";
+  const workflow = join(name, "expresso", "refund.expresso");
+  const result = await runScript([cli, "init", "--", name], project);
+  assert.ok(result.stdout.trimEnd().endsWith(`check -- ${Bun.$.escape(workflow)}`));
+  const checked = await runScript([cli, "check", "--", workflow], project);
   assert.match(checked.stdout, /VERIFIED/);
 });
 
@@ -184,6 +195,11 @@ test("replaces only the requested output file and preserves hard-linked inputs",
   assert.equal((await Bun.file(output).json()).irVersion, "1");
   await link(output, previous);
   await Bun.write(previous, "previous");
+  for (const suffix of ["/", "/.", "/nested/.."]) {
+    const invalid = await runScript([cli, "compile", workflow, "--out", output + suffix], project, 1);
+    assert.match(invalid.stderr, /Expected an output file/);
+    assert.equal(await Bun.file(output).text(), "previous");
+  }
   await runScript(args, project);
   assert.equal(await Bun.file(previous).text(), "previous");
   assert.equal((await Bun.file(output).json()).irVersion, "1");

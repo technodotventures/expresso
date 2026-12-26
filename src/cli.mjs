@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
 
-import { access, constants, copyFile, lstat, mkdir, open, rename, stat, unlink } from "node:fs/promises";
-import { dirname, relative, resolve } from "node:path";
+import { constants, copyFile, mkdir, unlink } from "node:fs/promises";
+import { relative, resolve } from "node:path";
 import metadata from "../package.json" with { type: "json" };
 import { catalogPath, checkCommand, emitResult, jsonRequested, options, readWorkflow, reportError, singleFile } from "./cli/check.mjs";
 import { demoCommand } from "./cli/demo.mjs";
+import { protectInputs, save } from "./cli/output.mjs";
 import { formatDiagnostic } from "./core/diagnostics.mjs";
 import { compileSource } from "./compiler/compile.mjs";
 import { commandAdapter, fixtureAdapter } from "./harness/adapters.mjs";
@@ -79,7 +80,7 @@ async function initCommand() {
     throw error;
   }
   console.log(`Initialized Expresso in ${directory}\n`);
-  console.log(`  bunx --bun ${metadata.name} check ${JSON.stringify(relative(process.cwd(), workflow))}`);
+  console.log(`  bunx --bun ${metadata.name} check -- ${Bun.$.escape(relative(process.cwd(), workflow))}`);
 }
 
 async function compileCommand() {
@@ -135,52 +136,4 @@ async function experimentCommand() {
     console.log(`Wrote ${resolve(flags.out)}`);
   } else console.log(JSON.stringify(result, null, 2));
   process.exitCode = result.totals.verified === result.totals.tasks ? 0 : 1;
-}
-
-/** @param {string} path */
-async function fileInfo(path, follow = true) {
-  try {
-    return follow ? await stat(path, { bigint: true }) : await lstat(path, { bigint: true });
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
-    throw error;
-  }
-}
-
-/** @param {string} output @param {string[]} inputs */
-async function protectInputs(output, inputs) {
-  const target = await fileInfo(output, false);
-  if (!target) return 0o600;
-  if (target.isSymbolicLink()) throw new Error(`Refusing to replace output symlink '${output}'.`);
-  if (!target.isFile()) throw new Error(`Expected an output file at '${output}'.`);
-  for (const path of new Set(inputs)) {
-    const source = await fileInfo(path);
-    if (source && target.dev === source.dev && target.ino === source.ino) {
-      throw new Error(`Refusing to overwrite input file '${path}'.`);
-    }
-  }
-  await access(output, constants.W_OK);
-  return Number(target.mode & 0o777n);
-}
-
-/** @param {string} output @param {object} value @param {string[]} inputs */
-async function save(output, value, inputs) {
-  const path = resolve(output);
-  const directory = dirname(path);
-  const mode = await protectInputs(path, inputs);
-  const data = JSON.stringify(value, null, 2) + "\n";
-  await mkdir(directory, { recursive: true });
-  const temporary = resolve(directory, `.expresso-${crypto.randomUUID()}.tmp`);
-  const file = await open(temporary, "wx", mode);
-  try {
-    try {
-      await file.writeFile(data);
-    } finally {
-      await file.close();
-    }
-    await rename(temporary, path);
-  } catch (error) {
-    await unlink(temporary);
-    throw error;
-  }
 }
