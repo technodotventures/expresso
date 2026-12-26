@@ -139,7 +139,8 @@ async function executeAction(step, run) {
   const recoveryOperation = recoveryFor(catalog, operation).operation;
   const providerIdentity = evaluate(step.providerIdentity, environment);
   const input = evaluateRecord(step.input, environment);
-  const { plan: planned, completion: completed } = sites.get(structuralIdentity) ?? {};
+  const site = sites.get(structuralIdentity);
+  const { plan: planned, completion: completed } = site ?? {};
   const frozenInput = planned ? planned.input : input;
   if (!frozenInput) throw new RuntimeError("R003_JOURNAL", "Missing planned action input.");
   const identity = {
@@ -162,24 +163,59 @@ async function executeAction(step, run) {
     }
   }
   if (completed) return;
+  let previousReason = site?.reason;
+
+  /** @param {string} reason @param {unknown} [cause] */
+  async function unknown(reason, cause) {
+    const error = new OutcomeUnknownError(reason, { cause });
+    if (previousReason !== error.message) {
+      await journal.append({ type: "ActionOutcomeUnknown", ...identity, recovery, reason: error.message });
+    }
+    return error;
+  }
+
+  /** @param {unknown} output @param {boolean} recovered */
+  async function complete(output, recovered) {
+    try {
+      await journal.append({ type: "ActionCompleted", ...identity, recovered, output });
+    } catch (cause) {
+      // A lost acknowledgement can follow a successful commit. Never append after a terminal event.
+      const reason = `Action '${label}' returned, but its journal completion was not confirmed.`;
+      const events = await journal.snapshot();
+      if (events.some(event => event.type === "ActionCompleted" && event.structuralIdentity === structuralIdentity)) {
+        throw new OutcomeUnknownError(reason, { cause });
+      }
+      throw await unknown(reason, cause);
+    }
+  }
+
   if (planned && recovery === "manual") {
-    throw new RuntimeError("R201_MANUAL_RECOVERY", `Action '${label}' requires manual recovery.`);
+    const reason = previousReason ?? `Action '${operation}' has an unconfirmed dispatch and requires manual recovery.`;
+    await unknown(reason);
+    throw new RuntimeError("R201_MANUAL_RECOVERY", `Action '${label}' requires manual recovery.`, { reason });
   }
   if (planned && recoveryOperation) {
     const reconcile = providerHandler(providers, recoveryOperation);
-    const response = await reconcile(structuredClone({
-      provider_identity: planned.providerIdentity,
-      structural_identity: structuralIdentity,
-      original_input: planned.input,
-    }), { executionId, structuralIdentity: `${structuralIdentity}/reconcile` });
-    const recovered = providerOutput(response, recoveryOperation);
+    let recovered;
+    try {
+      const response = await reconcile(structuredClone({
+        provider_identity: planned.providerIdentity,
+        structural_identity: structuralIdentity,
+        original_input: planned.input,
+      }), { executionId, structuralIdentity: `${structuralIdentity}/reconcile` });
+      recovered = providerOutput(response, recoveryOperation);
+    } catch (cause) {
+      throw await unknown(`Reconciliation '${recoveryOperation}' did not establish the action's outcome.`, cause);
+    }
     if (isRecord(recovered) && recovered.found === true && recovered.result != null
         && Object.keys(recovered).length === 2) {
-      await journal.append({ type: "ActionCompleted", ...identity, recovered: true, output: recovered.result });
+      await complete(recovered.result, true);
       return;
     }
     if (!isRecord(recovered) || recovered.found !== false || Object.keys(recovered).length !== 1) {
-      throw new RuntimeError("R301_PROVIDER_RESULT", `Inconclusive reconciliation for '${label}'.`);
+      const reason = isRecord(recovered) && isNonempty(recovered.reason) ? recovered.reason
+        : `Reconciliation '${recoveryOperation}' returned no authoritative outcome.`;
+      throw await unknown(reason, new RuntimeError("R301_PROVIDER_RESULT", reason));
     }
   }
 
@@ -195,20 +231,26 @@ async function executeAction(step, run) {
   if (!planned) {
     await journal.append({ type: "ActionPlanned", ...identity, input, recovery, recoveryOperation });
   }
+  await journal.append({ type: "ActionDispatched", ...identity, recovery });
+  previousReason = undefined;
   let output;
   try {
     output = await handler(structuredClone(frozenInput), {
       executionId, structuralIdentity, providerIdentity: structuredClone(identity.providerIdentity),
     });
   } catch (error) {
-    if (!(error instanceof OutcomeUnknownError)) {
-      await journal.append({ type: "ActionFailed", ...identity,
-        error: error instanceof Error ? error.message : String(error) });
-    }
+    if (error instanceof OutcomeUnknownError) throw await unknown(error.message, error);
+    await journal.append({ type: "ActionFailed", ...identity,
+      error: error instanceof Error ? error.message : String(error) });
     throw error;
   }
-  await journal.append({ type: "ActionCompleted", ...identity, recovered: false,
-    output: providerOutput(output, operation) });
+  try {
+    output = providerOutput(output, operation);
+  } catch (error) {
+    await unknown(`Action '${label}' returned an unusable receipt.`, error);
+    throw error;
+  }
+  await complete(output, false);
 }
 
 /** @param {unknown} value @param {string} operation */

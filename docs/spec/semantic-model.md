@@ -88,8 +88,9 @@ The lifecycle is:
 derive structural identity
 evaluate provider identity from stable provenance
 commit ActionPlanned with both identities and input
-dispatch
-complete or recover using the frozen plan
+commit ActionDispatched before the provider call
+record completion, failure or ActionOutcomeUnknown with a reason
+recover using the frozen plan
 ```
 
 No recovery path may recompute a different provider identity. A mismatch is a

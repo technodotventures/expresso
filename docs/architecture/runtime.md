@@ -38,8 +38,8 @@ At runtime:
 2. Replay or commit observations.
 3. Execute deterministic requirements.
 4. Evaluate and freeze action identities and input in `ActionPlanned`.
-5. Dispatch through a trusted provider handler.
-6. Append completion, failure, or leave the plan pending on unknown outcome.
+5. Record dispatch, then call the trusted provider handler.
+6. Append completion, failure, or an unknown outcome with an explicit reason.
 7. On resume, recover from the frozen plan.
 
 ## Journal state machine
@@ -50,9 +50,10 @@ Observation
                               \-> pending -> repeat/manual
 
 Action
-  absent -> ActionPlanned -> ActionCompleted
-                         \-> ActionFailed
-                         \-> pending/unknown -> reconcile/retry/manual
+  absent -> ActionPlanned -> ActionDispatched -> ActionCompleted
+                                            \-> ActionFailed
+                                            \-> ActionOutcomeUnknown (reason required)
+                                                -> reconcile/retry/manual
 ```
 
 Planning occurs before dispatch. Observation input and recovery, plus action
@@ -72,6 +73,11 @@ The in-memory journal is deterministic and testable but not crash-safe. A
 production journal needs transactional append, durability, integrity controls,
 secret redaction, and retention policy.
 
+The runtime awaits each write before proceeding. A failed dispatch write
+prevents the provider call. If a completion write fails, the runtime checks
+the journal for a committed completion before recording an unknown outcome.
+A lost acknowledgement must never turn a completed action into a failed one.
+
 ## Recovery
 
 Before dispatching an action, the runtime checks for handlers for all
@@ -89,6 +95,11 @@ For a pending action:
   make the reply inconclusive and leave the plan pending;
 - `manual` stops;
 - `unknown` never reaches execution because load verification blocks it.
+
+A missing or malformed reply, or a failed query, records
+`ActionOutcomeUnknown` and stops. The reason survives in the journal, including
+when a manual-recovery action stops a later resume. Repeated stops with the
+same reason do not append duplicate unknown entries.
 
 The synthetic refund provider deliberately performs the action and then loses
 its response. Resume performs authoritative lookup and completes without a

@@ -9,8 +9,11 @@ export class RuntimeError extends Error {
 }
 
 export class OutcomeUnknownError extends RuntimeError {
-  constructor(message = "Provider outcome is unknown.") {
-    super("R_OUTCOME_UNKNOWN", message);
+  /** @param {string} [message] @param {ErrorOptions} [options] */
+  constructor(message, options) {
+    super("R_OUTCOME_UNKNOWN",
+      typeof message === "string" && message.trim() ? message : "Provider outcome is unknown.",
+      undefined, options);
     this.name = "OutcomeUnknownError";
   }
 }

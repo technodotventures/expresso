@@ -126,6 +126,8 @@ test("reconciles a lost response without dispatching a duplicate action", async 
       "ObservationPlanned",
       "ObservationCommitted",
       "ActionPlanned",
+      "ActionDispatched",
+      "ActionOutcomeUnknown",
       "ActionCompleted",
     ],
   );
@@ -367,10 +369,12 @@ test("requires an explicit reconciliation answer before redispatch", async () =>
   for (const invalid of [null, {}, { found: "false" }, { found: true }, { found: true, result: null },
     { found: true, result: () => true }, { found: false, result: {} }, { found: false, error: "timeout" }]) {
     request.providers["payments.lookup_refund"] = () => invalid;
-    await assert.rejects(execute(request), { code: "R301_PROVIDER_RESULT" });
+    await assert.rejects(execute(request), error => error instanceof OutcomeUnknownError
+      && error.cause instanceof RuntimeError && error.cause.code === "R301_PROVIDER_RESULT");
+    assert.equal(request.journal.snapshot().at(-1)?.type, "ActionOutcomeUnknown");
   }
   assert.equal(synthetic.inspect().dispatches, 1);
-  assert.equal(request.journal.snapshot().length, 3);
+  assert.equal(request.journal.snapshot().filter(entry => entry.type === "ActionDispatched").length, 1);
 });
 
 test("checks committed observations and completed actions against their original plans", async () => {
@@ -504,10 +508,15 @@ test("awaits durable plans, commits and snapshots across journal failures", asyn
   fail = "ActionPlanned";
   await assert.rejects(attempt(), /storage offline/);
   assert.equal(synthetic.inspect().dispatches, 0);
+  fail = "ActionDispatched";
+  await assert.rejects(attempt(), /storage offline/);
+  assert.equal(synthetic.inspect().dispatches, 0);
+  assert.equal(storage.snapshot().at(-1)?.type, "ActionPlanned");
   fail = "ActionCompleted";
   await assert.rejects(attempt(), OutcomeUnknownError);
-  await assert.rejects(attempt(), /storage offline/);
-  assert.equal(storage.snapshot().at(-1)?.type, "ActionPlanned");
+  await assert.rejects(attempt(), error => error instanceof OutcomeUnknownError
+    && error.cause instanceof Error && error.cause.message === "storage offline");
+  assert.equal(storage.snapshot().at(-1)?.type, "ActionOutcomeUnknown");
   fail = "";
   const result = await attempt();
   assert.equal(observations, 1);
@@ -540,11 +549,11 @@ test("isolates replay and results when execution IDs share a prefix", async () =
   await Promise.all([execute(request), execute(other)]);
   for (const run of [request, other]) {
     const result = await execute(run);
-    assert.equal(result.journal.length, 4);
+    assert.equal(result.journal.length, run === request ? 6 : 5);
     assert.ok(result.journal.every(event =>
       event.structuralIdentity.startsWith(`${run.executionId}/${run.ir.workflow.name}/`)));
   }
-  assert.equal(request.journal.snapshot().length, 8);
+  assert.equal(request.journal.snapshot().length, 11);
   assert.equal(synthetic.inspect().dispatches, 2);
 });
 
@@ -562,7 +571,8 @@ test("retries a failed action only after its lookup confirms absence", async () 
   await execute(request);
   assert.equal(attempts, 3);
   assert.deepEqual(events.snapshot().map(event => event.type), ["ObservationPlanned",
-    "ObservationCommitted", "ActionPlanned", "ActionFailed", "ActionFailed", "ActionCompleted"]);
+    "ObservationCommitted", "ActionPlanned", "ActionDispatched", "ActionFailed",
+    "ActionDispatched", "ActionFailed", "ActionDispatched", "ActionCompleted"]);
 });
 
 test("rejects unserializable workflow, input and provider data with stable diagnostics", async () => {
@@ -591,7 +601,7 @@ test("leaves a dispatched action pending if its receipt cannot be recorded", asy
   };
   request.providers["payments.lookup_refund"] = () => ({ found: true, result: { status: "succeeded" } });
   await assert.rejects(execute(request), { code: "R301_PROVIDER_RESULT" });
-  assert.equal(request.journal.snapshot().at(-1)?.type, "ActionPlanned");
+  assert.equal(request.journal.snapshot().at(-1)?.type, "ActionOutcomeUnknown");
   const result = await execute(request);
   assert.equal(result.journal.at(-1)?.recovered, true);
   assert.equal(dispatches, 1);
@@ -641,8 +651,10 @@ test("a missing later handler blocks the first effect without blocking recovery"
 });
 
 test("resumes the customer workflow after interruption on either side of every journal write", async () => {
+  const baseline = await execute((await customerRequest(false)).request);
+  assert.equal(baseline.journal.length, 11);
   for (const afterCommit of [false, true]) {
-    for (let interrupt = 0; interrupt < 8; interrupt++) {
+    for (const interrupt of baseline.journal.keys()) {
       const { request, synthetic } = await customerRequest(false);
       let index = 0;
       const journal = {
@@ -654,11 +666,62 @@ test("resumes the customer workflow after interruption on either side of every j
           if (stop) throw new Error("interrupted");
         },
       };
-      await assert.rejects(execute({ ...request, journal }), /interrupted/);
+      await assert.rejects(execute({ ...request, journal }), error => {
+        const cause = error instanceof OutcomeUnknownError ? error.cause : error;
+        return cause instanceof Error && cause.message === "interrupted";
+      });
       request.journal = new MemoryJournal(JSON.parse(JSON.stringify(journal.snapshot())));
       const result = await execute(request);
-      assert.equal(result.journal.length, 8);
+      assert.deepEqual(result.journal.filter(entry => entry.type === "ActionCompleted").map(entry => entry.operation),
+        ["payments.refund", "messages.send_confirmation", "support.close_ticket"]);
+      assert.equal(result.journal.at(-1)?.type, "ActionCompleted");
+      await execute({ ...request, providers: {} });
       assert.deepEqual(synthetic.inspect().providerDispatches, { refunds: 1, confirmations: 1, tickets: 1 });
     }
   }
+});
+
+test("records each new reconciliation reason once and preserves the original pending action", async () => {
+  const { request, synthetic } = await pendingRefund();
+  const lookup = request.providers["payments.lookup_refund"];
+  assert.ok(lookup);
+  const first = request.journal.snapshot().at(-1);
+  assert.equal(first?.type, "ActionOutcomeUnknown");
+  assert.match(first?.reason ?? "", /lost the response/);
+  request.providers["payments.lookup_refund"] = () => ({ reason: "still processing" });
+  await assert.rejects(execute(request), { code: "R_OUTCOME_UNKNOWN", message: "still processing" });
+  await assert.rejects(execute(request), OutcomeUnknownError);
+  assert.equal(request.journal.snapshot().at(-1)?.reason, "still processing");
+  request.providers["payments.lookup_refund"] = () => { throw new Error("unavailable"); };
+  await assert.rejects(execute(request), OutcomeUnknownError);
+  await assert.rejects(execute(request), OutcomeUnknownError);
+  const entries = request.journal.snapshot().filter(entry => entry.type === "ActionOutcomeUnknown");
+  assert.equal(entries.length, 3);
+  assert.match(entries.at(-1)?.reason ?? "", /did not establish/);
+  request.providers["payments.lookup_refund"] = lookup;
+  const result = await execute(request);
+  assert.equal(result.journal.at(-1)?.recovered, true);
+  assert.equal(synthetic.inspect().dispatches, 1);
+});
+
+test("manual recovery preserves a durable reason and rejects empty reasons on replay", async () => {
+  const { request, synthetic } = await refundRequest();
+  const action = request.ir.steps.find(step => step.kind === "action");
+  assert.ok(action);
+  action.recovery = "manual";
+  const recovery = operation(request.catalog, action.operation).recovery;
+  recovery.mode = "manual";
+  delete recovery.operation;
+  await assert.rejects(execute(request), OutcomeUnknownError);
+  const events = request.journal.snapshot();
+  const last = events.at(-1);
+  assert.ok(last?.reason);
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(execute(request), { code: "R201_MANUAL_RECOVERY", details: { reason: last.reason } });
+  }
+  assert.deepEqual(request.journal.snapshot(), events);
+  last.reason = " ";
+  await assert.rejects(execute({ ...request, journal: new MemoryJournal(events) }), { code: "R003_JOURNAL" });
+  assert.equal(new OutcomeUnknownError(" ").message, "Provider outcome is unknown.");
+  assert.equal(synthetic.inspect().dispatches, 1);
 });

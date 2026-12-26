@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { isNonempty } from "../language/grammar.mjs";
 import { RuntimeError, snapshot } from "./errors.mjs";
 
 /** @import { Step } from "../compiler/compile.mjs" */
@@ -6,10 +7,10 @@ import { RuntimeError, snapshot } from "./errors.mjs";
 /**
  * @typedef {{ type: string, structuralIdentity: string, operation?: string,
  *   input?: Values, output?: unknown, recovery?: string, recoveryOperation?: string,
- *   providerIdentity?: unknown, recovered?: boolean, error?: string,
+ *   providerIdentity?: unknown, recovered?: boolean, error?: string, reason?: string,
  *   sequence?: number, recordedAt?: string }} Entry
  * @typedef {{ append(entry: Entry): unknown, snapshot(): Entry[] | Promise<Entry[]> }} Journal
- * @typedef {{ plan: Entry, completion?: Entry }} Site
+ * @typedef {{ plan: Entry, completion?: Entry, reason?: string }} Site
  */
 
 export class MemoryJournal {
@@ -81,9 +82,21 @@ export async function readHistory(journal, executionId, steps) {
       sites.set(key, { plan: entry });
       continue;
     }
-    if (entry.operation !== site.plan.operation
-        || (action && !isDeepStrictEqual(entry.providerIdentity, site.plan.providerIdentity))) invalidHistory();
-    if (action && entry.type === "ActionFailed") continue;
+    if (entry.operation !== site.plan.operation) invalidHistory();
+    if (action) {
+      if (!isDeepStrictEqual(entry.providerIdentity, site.plan.providerIdentity)) {
+        throw new RuntimeError("R200_IDENTITY_DRIFT", `Inconsistent journal identity for '${step.label}'.`);
+      }
+      if (entry.type === "ActionDispatched" || entry.type === "ActionOutcomeUnknown") {
+        if (entry.recovery !== site.plan.recovery) {
+          throw new RuntimeError("R204_ACTION_PLAN_DRIFT", `Inconsistent recovery for '${step.label}'.`);
+        }
+        if (entry.type === "ActionOutcomeUnknown" && !isNonempty(entry.reason)) invalidHistory();
+        site.reason = entry.type === "ActionOutcomeUnknown" ? entry.reason : undefined;
+        continue;
+      }
+      if (entry.type === "ActionFailed") continue;
+    }
     if (entry.type !== (action ? "ActionCompleted" : "ObservationCommitted")) invalidHistory();
     site.completion = entry;
     index++;
