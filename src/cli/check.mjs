@@ -43,9 +43,9 @@ export function singleFile(positional, command) {
   return resolve(positional[0]);
 }
 
-/** @param {string} file @param {string | undefined} catalog @param {string} bundled */
-async function catalogPath(file, catalog, bundled) {
-  if (catalog) return resolve(catalog);
+/** @param {string} file @param {string} bundled @param {string} [requested] */
+export async function catalogPath(file, bundled, requested) {
+  if (requested) return resolve(requested);
   for (const path of new Set([resolve(dirname(file), "providers.json"), resolve("expresso/providers.json")])) {
     try {
       await lstat(path);
@@ -57,19 +57,19 @@ async function catalogPath(file, catalog, bundled) {
   return bundled;
 }
 
-/** @param {string} file @param {string | undefined} requested @param {string} bundled */
-export async function readWorkflow(file, requested, bundled) {
-  const path = await catalogPath(file, requested, bundled);
+/** @param {string} file @param {string} path */
+export async function readWorkflow(file, path) {
   const source = await Bun.file(file).text();
   const catalog = await loadCatalog(path);
-  return { source, catalog, path, parsed: parse(source) };
+  return { source, catalog, parsed: parse(source) };
 }
 
 /** @param {string[]} args @param {string} bundled */
 export async function checkCommand(args, bundled) {
   const { positional, json, catalog: requested } = options(args, ["catalog", "json"]);
   const file = singleFile(positional, "check");
-  const { parsed, catalog } = await readWorkflow(file, requested, bundled);
+  const path = await catalogPath(file, bundled, requested);
+  const { parsed, catalog } = await readWorkflow(file, path);
   emitResult(parsed.ast ? verifyProgram(parsed.ast, catalog) : parsed, file, json);
 }
 

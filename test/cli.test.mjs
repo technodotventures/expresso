@@ -146,3 +146,19 @@ test("compile writes raw IR, reports JSON diagnostics and protects inputs", asyn
   const invalid = await runScript([cli, "check", file, "--json"], project, 1);
   assert.equal(JSON.parse(invalid.stdout).diagnostics[0].code, "C001");
 });
+
+test("experiment protects suites, catalogs and fixture inputs from output collisions", async () => {
+  const project = await mkdtemp(resolve(tmpdir(), "expresso-experiment-output-"));
+  onTestFinished(() => rm(project, { recursive: true, force: true }));
+  const suite = [{ id: "task", surface: "expresso", prompt: "test",
+    catalog: "providers.json", attemptFiles: ["fixture.expresso"] }];
+  await Bun.write(resolve(project, "suite.json"), JSON.stringify(suite));
+  await Bun.write(resolve(project, "providers.json"), Bun.file("providers/catalog.json"));
+  await Bun.write(resolve(project, "fixture.expresso"), "workflow Test {}");
+  for (const file of ["suite.json", "providers.json", "fixture.expresso"]) {
+    const result = await runScript([cli, "experiment", "suite.json", "--out", file], project, 1);
+    assert.match(result.stderr, /overwrite input file/);
+  }
+  await runScript([cli, "experiment", "suite.json", "--out", "result.json"], project);
+  assert.equal((await Bun.file(resolve(project, "result.json")).json()).totals.verified, 1);
+});

@@ -3,7 +3,7 @@
 import { constants, copyFile, mkdir, stat, unlink } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import metadata from "../package.json" with { type: "json" };
-import { checkCommand, emitResult, options, readWorkflow, reportError, singleFile } from "./cli/check.mjs";
+import { catalogPath, checkCommand, emitResult, options, readWorkflow, reportError, singleFile } from "./cli/check.mjs";
 import { demoCommand } from "./cli/demo.mjs";
 import { formatDiagnostic } from "./core/diagnostics.mjs";
 import { compile } from "./compiler/compile.mjs";
@@ -85,7 +85,8 @@ async function initCommand() {
 async function compileCommand() {
   const { positional, json, catalog: requested, out } = options(args, ["catalog", "json", "out"]);
   const file = singleFile(positional, "compile");
-  const { source, catalog, path, parsed } = await readWorkflow(file, requested, bundled);
+  const path = await catalogPath(file, bundled, requested);
+  const { source, catalog, parsed } = await readWorkflow(file, path);
   if (!parsed.ast) {
     emitResult(parsed, file, json);
     return;
@@ -95,7 +96,10 @@ async function compileCommand() {
     emitResult(result, file, json);
     return;
   }
-  if (out) await save(out, result.ir, [file, path]);
+  if (out) {
+    await protectInputs(out, [file, path]);
+    await save(out, result.ir);
+  }
   if (json) {
     emitResult(result, file, true);
     return;
@@ -111,30 +115,55 @@ async function experimentCommand() {
   const file = singleFile(flags.positional, "experiment");
   const suite = await loadTasks(file);
   const modelCommand = flags["model-command"];
+  if (flags.out) {
+    const inputs = [file];
+    const executable = modelCommand && Bun.which(modelCommand);
+    if (executable) inputs.push(executable);
+    for (const task of suite.tasks) {
+      if (task.surface !== "expresso") continue;
+      inputs.push(resolve(suite.tasksDirectory, task.catalog));
+      if (!modelCommand && Array.isArray(task.attemptFiles)) {
+        for (const path of task.attemptFiles) inputs.push(resolve(suite.tasksDirectory, path));
+      }
+    }
+    await protectInputs(flags.out, inputs);
+  }
   const result = await runExperiment({
     ...suite,
     adapter: modelCommand ? commandAdapter(modelCommand) : fixtureAdapter(suite.tasksDirectory),
     maxRounds: flags["max-rounds"] === undefined ? undefined : Number(flags["max-rounds"]),
   });
   if (flags.out) {
-    await save(flags.out, result, [file]);
+    await save(flags.out, result);
     console.log(`Wrote ${resolve(flags.out)}`);
   } else console.log(JSON.stringify(result, null, 2));
   process.exitCode = result.totals.verified === result.totals.tasks ? 0 : 1;
 }
 
-/** @param {string} output @param {object} value @param {string[]} inputs */
-async function save(output, value, inputs) {
-  const target = await stat(output).catch(error => {
-    if (error.code !== "ENOENT") throw error;
-  });
-  if (target) {
-    for (const path of inputs) {
-      const source = await stat(path);
-      if (target.dev === source.dev && target.ino === source.ino) {
-        throw new Error(`Refusing to overwrite input file '${path}'.`);
-      }
+/** @param {string} path */
+async function fileInfo(path) {
+  try {
+    return await stat(path);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/** @param {string} output @param {string[]} inputs */
+async function protectInputs(output, inputs) {
+  const target = await fileInfo(output);
+  if (!target) return;
+  if (!target.isFile()) throw new Error(`Expected an output file at '${output}'.`);
+  for (const path of new Set(inputs)) {
+    const source = await fileInfo(path);
+    if (source && target.dev === source.dev && target.ino === source.ino) {
+      throw new Error(`Refusing to overwrite input file '${path}'.`);
     }
   }
+}
+
+/** @param {string} output @param {object} value */
+async function save(output, value) {
   await Bun.write(output, JSON.stringify(value, null, 2) + "\n");
 }

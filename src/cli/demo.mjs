@@ -21,7 +21,7 @@ export async function demoCommand(args, bundled) {
   const example = customer ? scenario : "refund";
   const base = resolve(import.meta.dir, "../../examples", example);
   const file = `${base}.expresso`;
-  const { parsed, source, catalog } = await readWorkflow(file, bundled, bundled);
+  const { parsed, source, catalog } = await readWorkflow(file, bundled);
   if (!parsed.ast) {
     emitResult(parsed, file, json);
     return;
