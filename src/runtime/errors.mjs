@@ -1,3 +1,5 @@
+import { isJsonData } from "../language/grammar.mjs";
+
 export class RuntimeError extends Error {
   /** @param {string} code @param {string} message @param {unknown} [details] @param {ErrorOptions} [options] */
   constructor(code, message, details, options) {
@@ -21,6 +23,8 @@ export class OutcomeUnknownError extends RuntimeError {
 /** @template T @param {T} value @param {string} code @param {string} message @returns {T} */
 export function snapshot(value, code, message) {
   try {
+    // Cloning first can silently discard fields on IR, journal events and provider replies.
+    if (!isJsonData(value)) throw new TypeError("Expected plain JSON data.");
     return structuredClone(value);
   } catch (cause) {
     throw new RuntimeError(code, message, undefined, { cause });

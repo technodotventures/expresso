@@ -257,8 +257,12 @@ test("requires a durable receipt before later effects, including after a lookup 
     const dispatch = entries.find(entry => entry.type === "ActionDispatched");
     assert.ok(dispatch);
     for (const recovered of [true, false]) {
-      const restored = new MemoryJournal(entries.slice(0, entries.indexOf(dispatch) + 1));
-      restored.append({ ...dispatch, type: "ActionCompleted", recovered, output: receipt });
+      const completed = { ...dispatch, type: "ActionCompleted", recovered, output: receipt };
+      const events = entries.slice(0, entries.indexOf(dispatch) + 1);
+      const restored = {
+        snapshot: () => [...events, { ...completed, sequence: events.length + 1 }],
+        append() { assert.fail("corrupt history must not receive writes"); },
+      };
       await assert.rejects(execute({ ...request, journal: restored }), { code: "R003_JOURNAL" });
     }
     assert.deepEqual(synthetic.inspect().providerDispatches, { refunds: 0, confirmations: 0, tickets: 0 });

@@ -201,3 +201,15 @@ test("reserves a journal ID during host accessors and releases it on failed setu
   await assert.rejects(execute(request), OutcomeUnknownError);
   assert.equal((await execute(request)).status, "completed");
 });
+
+test("runtime verification sees fields that structured cloning would silently discard", async () => {
+  const { request, synthetic } = await refundRequest();
+  const inputWithHiddenField = Object.defineProperty({ ...request.input }, "extra", { value: true });
+  await assert.rejects(execute({ ...request, input: inputWithHiddenField }), { code: "R004_INPUT" });
+  const action = request.ir.steps.find(step => step.kind === "action");
+  assert.ok(action);
+  Object.defineProperty(action.input.fields, "order_id", { enumerable: false });
+  await assert.rejects(execute(request), { code: "R001_IR_REJECTED" });
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 0);
+  assert.deepEqual(request.journal.snapshot(), []);
+});
