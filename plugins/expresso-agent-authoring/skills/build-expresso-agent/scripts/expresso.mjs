@@ -177,11 +177,11 @@ function tokenize(source) {
   let line = 1;
   let column = 1;
   function advance() {
-    const char = source[offset++];
+    const char = source.charAt(offset++);
     if (char === `
 ` || char === "\r") {
       if (char !== `
-` || source[offset - 2] !== "\r")
+` || source.charAt(offset - 2) !== "\r")
         line += 1;
       column = 1;
     } else {
@@ -193,14 +193,14 @@ function tokenize(source) {
     tokens.push({ type, value, location: start });
   }
   while (offset < source.length) {
-    const char = source[offset];
+    const char = source.charAt(offset);
     if (/\s/.test(char)) {
       advance();
       continue;
     }
-    if (char === "#" || char === "/" && source[offset + 1] === "/") {
-      while (offset < source.length && source[offset] !== `
-` && source[offset] !== "\r")
+    if (char === "#" || char === "/" && source.charAt(offset + 1) === "/") {
+      while (offset < source.length && source.charAt(offset) !== `
+` && source.charAt(offset) !== "\r")
         advance();
       continue;
     }
@@ -245,7 +245,7 @@ function tokenize(source) {
     }
     if (/[0-9]/.test(char)) {
       let value = "";
-      while (offset < source.length && /[0-9]/.test(source[offset])) {
+      while (offset < source.length && /[0-9]/.test(source.charAt(offset))) {
         value += advance();
       }
       if (!Number.isSafeInteger(Number(value))) {
@@ -261,7 +261,7 @@ function tokenize(source) {
     }
     if (/[A-Za-z_]/.test(char)) {
       let value = "";
-      while (offset < source.length && /[A-Za-z0-9_-]/.test(source[offset])) {
+      while (offset < source.length && /[A-Za-z0-9_-]/.test(source.charAt(offset))) {
         value += advance();
       }
       add("identifier", value, start);
@@ -273,7 +273,7 @@ function tokenize(source) {
     }
     if (OPERATOR_START.has(char)) {
       let value = advance();
-      if (source[offset] === "=")
+      if (source.charAt(offset) === "=")
         value += advance();
       if (value !== "=" && !comparisons.has(value)) {
         diagnostics.push(diagnostic({
@@ -316,7 +316,10 @@ class Parser {
     this.depth = 0;
   }
   current() {
-    return this.tokens[this.index];
+    const token = this.tokens[this.index];
+    if (!token)
+      throw new Error("Parser advanced beyond the end of its token stream.");
+    return token;
   }
   at(value) {
     const token = this.current();
@@ -1002,10 +1005,10 @@ function jsonRequested(args) {
 function options(args, allowed = []) {
   const flags = {};
   const positional = [];
-  for (let i = 0;i < args.length; i++) {
-    const arg = args[i];
+  const remaining = args.values();
+  for (const arg of remaining) {
     if (arg === "--") {
-      positional.push(...args.slice(i + 1));
+      positional.push(...remaining);
       break;
     }
     if (!arg.startsWith("-")) {
@@ -1020,7 +1023,7 @@ function options(args, allowed = []) {
     if (key === "json") {
       flags.json = true;
     } else {
-      const value = args[++i];
+      const value = remaining.next().value;
       if (!value || value.startsWith("-"))
         throw new Error(`Option '${arg}' requires a value.`);
       flags[key] = value;

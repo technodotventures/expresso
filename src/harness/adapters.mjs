@@ -9,10 +9,11 @@ export function fixtureAdapter(tasksDirectory) {
     name: "fixture",
     async generate({ task, attempt }) {
       const files = task.attemptFiles;
-      if (!Array.isArray(files) || files.length === 0 || !files.every(isNonempty)) {
+      const file = files?.[Math.min(attempt, files.length) - 1];
+      if (!isNonempty(file)) {
         throw new Error(`Task '${task.id}' requires a nonempty attemptFiles list.`);
       }
-      return Bun.file(resolve(tasksDirectory, files[Math.min(attempt, files.length) - 1])).text();
+      return Bun.file(resolve(tasksDirectory, file)).text();
     },
   };
 }

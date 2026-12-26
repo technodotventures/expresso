@@ -22,7 +22,9 @@ class Parser {
   }
 
   current() {
-    return this.tokens[this.index];
+    const token = this.tokens[this.index];
+    if (!token) throw new Error("Parser advanced beyond the end of its token stream.");
+    return token;
   }
 
   /** @param {string} value */
@@ -289,6 +291,7 @@ class Parser {
   }
 
   parsePathParts() {
+    /** @type {[string, ...string[]]} */
     const parts = [this.identifier().value];
     while (this.at(".")) {
       this.consume(".");

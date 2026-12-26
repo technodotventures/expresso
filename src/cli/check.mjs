@@ -22,10 +22,10 @@ export function options(args, allowed = []) {
   /** @type {Partial<Record<ValueOption, string>> & {json?: boolean}} */
   const flags = {};
   const positional = [];
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
+  const remaining = args.values();
+  for (const arg of remaining) {
     if (arg === "--") {
-      positional.push(...args.slice(i + 1));
+      positional.push(...remaining);
       break;
     }
     if (!arg.startsWith("-")) {
@@ -38,7 +38,7 @@ export function options(args, allowed = []) {
     if (key === "json") {
       flags.json = true;
     } else {
-      const value = args[++i];
+      const value = remaining.next().value;
       if (!value || value.startsWith("-")) throw new Error(`Option '${arg}' requires a value.`);
       flags[key] = value;
     }

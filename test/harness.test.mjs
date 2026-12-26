@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { foundation } from "./helpers.mjs";
+import { foundation, operation } from "./helpers.mjs";
 import { test, onTestFinished } from "bun:test";
 import { fixtureAdapter } from "../src/harness/adapters.mjs";
 import { loadTasks, runExperiment } from "../src/harness/run.mjs";
@@ -18,7 +18,7 @@ test("captures diagnostics and repair rounds in the generate-check-repair loop",
   assert.equal(result.totals.verified, 1);
   assert.equal(result.totals.meanRepairRounds, 1);
   assert.deepEqual(
-    result.results[0].rounds[0].diagnosticCodes,
+    result.results[0]?.rounds[0]?.diagnosticCodes,
     ["E202", "E203", "E205", "E106"],
   );
 });
@@ -27,7 +27,7 @@ test("stops on an unknown contract and isolates the trusted catalog from adapter
   const { source, catalog } = await foundation();
   const directory = await mkdtemp(resolve(tmpdir(), "expresso-experiment-"));
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
-  catalog.operations["payments.refund"].recovery = {
+  operation(catalog, "payments.refund").recovery = {
     mode: "unknown", evidence: { level: "unknown", source: "No contract." },
   };
   await Bun.write(resolve(directory, "providers.json"), JSON.stringify(catalog));
@@ -37,13 +37,13 @@ test("stops on an unknown contract and isolates the trusted catalog from adapter
     adapter: {
       name: "fixture",
       generate(request) {
-        request.catalog.operations["payments.refund"].recovery.mode = "manual";
+        operation(request.catalog, "payments.refund").recovery.mode = "manual";
         return source.replace("recovery reconcile", "recovery unknown");
       },
     },
   });
-  assert.equal(result.results[0].status, "blocked");
-  assert.equal(result.results[0].rounds.length, 1);
+  assert.equal(result.results[0]?.status, "blocked");
+  assert.equal(result.results[0]?.rounds.length, 1);
   assert.equal(result.totals.diagnosticFrequency.B206, 1);
 });
 
@@ -55,6 +55,9 @@ test("rejects invalid rounds, duplicate tasks and missing fixture inputs", async
   }
   await assert.rejects(runExperiment({ ...loaded, adapter, tasks: [...loaded.tasks, ...loaded.tasks] }),
     /Duplicate task/);
+  assert.ok(loaded.tasks[0]);
+  loaded.tasks[0].attemptFiles = ["fixture.expresso", " "];
+  await assert.rejects(runExperiment({ ...loaded, adapter }), /attemptFiles/);
   delete loaded.tasks[0].attemptFiles;
   await assert.rejects(runExperiment({ ...loaded, adapter }), /attemptFiles/);
 });
@@ -63,10 +66,10 @@ test("stops on missing provider evidence even if an adapter guesses a stronger m
   const { source, catalog } = await foundation();
   const directory = await mkdtemp(resolve(tmpdir(), "expresso-blocked-"));
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
-  catalog.operations["payments.refund"].recovery = {
+  operation(catalog, "payments.refund").recovery = {
     mode: "unknown", evidence: { level: "unknown", source: "No evidence" },
   };
-  Object.assign(catalog.operations["ai.propose_refund"], {
+  Object.assign(operation(catalog, "ai.propose_refund"), {
     capability: { credentials: "omit-this" }, providerIdentity: { field: "omit-this" },
   });
   await Bun.write(resolve(directory, "providers.json"), JSON.stringify(catalog));
@@ -81,9 +84,9 @@ test("stops on missing provider evidence even if an adapter guesses a stronger m
       },
     },
   });
-  assert.equal(report.results[0].status, "blocked");
-  assert.equal(report.results[0].rounds.length, 1);
-  assert.deepEqual(report.results[0].rounds[0].diagnosticCodes, ["E205", "B206"]);
+  assert.equal(report.results[0]?.status, "blocked");
+  assert.equal(report.results[0]?.rounds.length, 1);
+  assert.deepEqual(report.results[0]?.rounds[0]?.diagnosticCodes, ["E205", "B206"]);
 });
 
 test("allows repair when the authoritative catalog supplies a known mode", async () => {
@@ -98,6 +101,6 @@ test("allows repair when the authoritative catalog supplies a known mode", async
       },
     },
   });
-  assert.equal(report.results[0].status, "verified");
-  assert.deepEqual(report.results[0].rounds[0].diagnosticCodes, ["E205"]);
+  assert.equal(report.results[0]?.status, "verified");
+  assert.deepEqual(report.results[0]?.rounds[0]?.diagnosticCodes, ["E205"]);
 });

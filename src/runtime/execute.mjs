@@ -97,7 +97,7 @@ export async function execute(request) {
 async function observe(step, { catalog, providers, environment, executionId, journal, sites }) {
   const { operation, structuralSite } = step;
   const structuralIdentity = `${executionId}/${structuralSite}`;
-  const recovery = catalog.operations[operation].recovery.mode;
+  const recovery = recoveryFor(catalog, operation).mode;
   const input = evaluateRecord(step.input, environment);
   const { plan: planned, completion: committed } = sites.get(structuralIdentity) ?? {};
   const frozenInput = planned ? planned.input : input;
@@ -134,7 +134,7 @@ async function observe(step, { catalog, providers, environment, executionId, jou
 async function executeAction(step, { catalog, providers, environment, executionId, journal, sites }) {
   const { operation, recovery, structuralSite, label } = step;
   const structuralIdentity = `${executionId}/${structuralSite}`;
-  const recoveryOperation = catalog.operations[operation].recovery.operation;
+  const recoveryOperation = recoveryFor(catalog, operation).operation;
   const providerIdentity = evaluate(step.providerIdentity, environment);
   const input = evaluateRecord(step.input, environment);
   const { plan: planned, completion: completed } = sites.get(structuralIdentity) ?? {};
@@ -205,6 +205,13 @@ async function executeAction(step, { catalog, providers, environment, executionI
 /** @param {unknown} value @param {string} operation */
 function providerOutput(value, operation) {
   return snapshot(value, "R301_PROVIDER_RESULT", `Unserializable result from '${operation}'.`);
+}
+
+/** @param {Catalog} catalog @param {string} operation */
+function recoveryFor(catalog, operation) {
+  const contract = catalog.operations[operation];
+  if (!contract) throw new RuntimeError("R001_IR_REJECTED", `Missing contract for '${operation}'.`);
+  return contract.recovery;
 }
 
 /** @param {Providers} providers @param {string} operation */

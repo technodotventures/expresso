@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { compile } from "../src/compiler/compile.mjs";
 import { parse } from "../src/language/parser.mjs";
 import { loadCatalog } from "../src/providers/catalog.mjs";
@@ -35,4 +36,11 @@ export async function runScript(args, cwd = process.cwd(), expectedCode = 0) {
     throw new Error(`Expected code ${expectedCode}, received ${code} from ${args.join(" ")}\n${stderr}\n${stdout}`);
   }
   return { stdout, stderr };
+}
+
+/** @param {import("../src/providers/catalog.mjs").Catalog} catalog @param {string} name */
+export function operation(catalog, name) {
+  const contract = catalog.operations[name];
+  assert.ok(contract, `Expected fixture operation '${name}'.`);
+  return contract;
 }

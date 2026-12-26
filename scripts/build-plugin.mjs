@@ -11,7 +11,9 @@ const bundle = await Bun.build({
 });
 if (!bundle.success) throw new AggregateError(bundle.logs, "Could not bundle the authoring checker.");
 
-const checker = await bundle.outputs[0].text();
+const [output] = bundle.outputs;
+if (!output || bundle.outputs.length !== 1) throw new Error("Expected exactly one standalone checker.");
+const checker = await output.text();
 const manifest = {
   compilerPackage: metadata.name,
   compilerVersion: metadata.version,

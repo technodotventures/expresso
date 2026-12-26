@@ -4,6 +4,7 @@
     "module": "Preserve",
     "types": ["bun"],
     "strict": true,
+    "noUncheckedIndexedAccess": true,
     "checkJs": true,
     "noEmit": true,
     "noUnusedLocals": true,

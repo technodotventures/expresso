@@ -21,7 +21,7 @@ export interface RecordExpression extends Located {
 }
 export type Expression = Located & (
   | { type: "Literal", value: string | number | boolean }
-  | { type: "Reference", path: string[] }
+  | { type: "Reference", path: [string, ...string[]] }
   | RecordExpression
   | { type: "BinaryExpression", operator: string, left: Expression, right: Expression }
 )

@@ -16,9 +16,9 @@ export function tokenize(source) {
   let column = 1;
 
   function advance() {
-    const char = source[offset++];
+    const char = source.charAt(offset++);
     if (char === "\n" || char === "\r") {
-      if (char !== "\n" || source[offset - 2] !== "\r") line += 1;
+      if (char !== "\n" || source.charAt(offset - 2) !== "\r") line += 1;
       column = 1;
     } else {
       column += 1;
@@ -32,15 +32,15 @@ export function tokenize(source) {
   }
 
   while (offset < source.length) {
-    const char = source[offset];
+    const char = source.charAt(offset);
 
     if (/\s/.test(char)) {
       advance();
       continue;
     }
 
-    if (char === "#" || (char === "/" && source[offset + 1] === "/")) {
-      while (offset < source.length && source[offset] !== "\n" && source[offset] !== "\r") advance();
+    if (char === "#" || (char === "/" && source.charAt(offset + 1) === "/")) {
+      while (offset < source.length && source.charAt(offset) !== "\n" && source.charAt(offset) !== "\r") advance();
       continue;
     }
 
@@ -83,7 +83,7 @@ export function tokenize(source) {
 
     if (/[0-9]/.test(char)) {
       let value = "";
-      while (offset < source.length && /[0-9]/.test(source[offset])) {
+      while (offset < source.length && /[0-9]/.test(source.charAt(offset))) {
         value += advance();
       }
       if (!Number.isSafeInteger(Number(value))) {
@@ -99,7 +99,7 @@ export function tokenize(source) {
       let value = "";
       while (
         offset < source.length
-        && /[A-Za-z0-9_-]/.test(source[offset])
+        && /[A-Za-z0-9_-]/.test(source.charAt(offset))
       ) {
         value += advance();
       }
@@ -114,7 +114,7 @@ export function tokenize(source) {
 
     if (OPERATOR_START.has(char)) {
       let value = advance();
-      if (source[offset] === "=") value += advance();
+      if (source.charAt(offset) === "=") value += advance();
       if (value !== "=" && !comparisons.has(value)) {
         diagnostics.push(diagnostic({
           code: "P002",

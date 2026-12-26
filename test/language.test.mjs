@@ -18,7 +18,7 @@ test("parses the minimal observe/validate/action program", async () => {
 test("rejects arbitrary imports", () => {
   const result = parse('import Stripe from "stripe"\nworkflow Unsafe {}');
   assert.equal(result.ok, false);
-  assert.equal(result.diagnostics[0].code, "P100");
+  assert.equal(result.diagnostics[0]?.code, "P100");
 });
 
 test("rejects ambient APIs not present in the whitelist grammar", () => {
@@ -28,6 +28,7 @@ test("rejects ambient APIs not present in the whitelist grammar", () => {
     let now = Date.now()
   }`);
   assert.equal(result.ok, false);
+  assert.ok(result.diagnostics[0]);
   assert.match(result.diagnostics[0].message, /observation or validation/i);
 });
 
@@ -52,13 +53,13 @@ test("preserves record keys and reports deeply nested input without overflowing"
   assert.ok(Object.hasOwn(parsed.ast.input.fields, "__proto__"));
   const deep = "a: {".repeat(5000);
   const result = parse(`workflow W { let x = observe "o" a { ${deep}`);
-  assert.equal(result.diagnostics[0].code, "P113");
+  assert.equal(result.diagnostics[0]?.code, "P113");
 });
 
 test("comments and source locations handle all common line endings", () => {
   for (const newline of ["\n", "\r", "\r\n"]) {
     const result = parse(`# comment${newline}workflow W {${newline}invalid }`);
-    assert.equal(result.diagnostics[0].location?.line, 3);
-    assert.equal(result.diagnostics[0].location?.column, 1);
+    assert.equal(result.diagnostics[0]?.location?.line, 3);
+    assert.equal(result.diagnostics[0]?.location?.column, 1);
   }
 });

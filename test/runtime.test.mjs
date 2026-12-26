@@ -11,13 +11,13 @@ import {
 } from "../src/runtime/execute.mjs";
 import { MemoryJournal } from "../src/runtime/journal.mjs";
 import { createSyntheticProviders } from "../src/runtime/synthetic-providers.mjs";
-import { fixture, foundation, input, runtimeGrants } from "./helpers.mjs";
+import { fixture, foundation, input, runtimeGrants, operation } from "./helpers.mjs";
 
 test("preserves the refund provider identity contract", async () => {
   const catalog = await loadCatalog(resolve("providers/catalog.json"));
 
   assert.equal(
-    catalog.operations["payments.refund"].providerIdentity?.field,
+    operation(catalog, "payments.refund").providerIdentity?.field,
     "refund_id",
   );
 });
@@ -151,7 +151,7 @@ test("requires explicit host grants before any provider dispatch", async () => {
 test("fails closed before repeating a non-repeatable observation", async () => {
   const { catalog, compiled } = await foundation();
   const manualCatalog = structuredClone(catalog);
-  manualCatalog.operations["ai.propose_refund"].recovery = {
+  operation(manualCatalog, "ai.propose_refund").recovery = {
     mode: "manual",
     evidence: {
       level: "developer_asserted",
@@ -412,7 +412,7 @@ test("idempotent retries and manual recovery honor the frozen contract", async (
     const step = request.ir.steps.find(candidate => candidate.kind === "action");
     assert.ok(step);
     step.recovery = mode;
-    const recovery = request.catalog.operations[step.operation].recovery;
+    const recovery = operation(request.catalog, step.operation).recovery;
     recovery.mode = mode;
     delete recovery.operation;
     await assert.rejects(execute(request), OutcomeUnknownError);
@@ -437,16 +437,19 @@ test("synthetic recovery matches structured identities by value and isolates rec
   };
   await assert.rejects(execute(request), OutcomeUnknownError);
   const receipt = Object.values(synthetic.inspect().refunds)[0];
+  assert.ok(receipt);
   receipt.amount = -1;
   const restored = new MemoryJournal(JSON.parse(JSON.stringify(request.journal.snapshot())));
   await execute({ ...request, journal: restored });
   assert.equal(synthetic.inspect().dispatches, 1);
-  assert.equal(Object.values(synthetic.inspect().refunds)[0].amount, 250);
+  assert.equal(Object.values(synthetic.inspect().refunds)[0]?.amount, 250);
   const context = {
     executionId: "second", structuralIdentity: "second/action",
     providerIdentity: { order: input.order_id, id: input.case_id },
   };
-  assert.throws(() => request.providers["payments.refund"]({ amount: 999 }, context),
+  const refund = request.providers["payments.refund"];
+  assert.ok(refund);
+  assert.throws(() => refund({ amount: 999 }, context),
     { code: "R302_IDENTITY_CONFLICT" });
 });
 
@@ -463,7 +466,7 @@ test("preserves ordinary execution IDs and rejects ambiguous structural prefixes
   const { request } = await refundRequest();
   request.executionId = "tenant/order%20";
   await assert.rejects(execute(request), OutcomeUnknownError);
-  assert.ok(request.journal.snapshot()[0].structuralIdentity.startsWith("tenant/order%20/"));
+  assert.ok(request.journal.snapshot()[0]?.structuralIdentity.startsWith("tenant/order%20/"));
   request.executionId = "tenant/Flow/action:another";
   await assert.rejects(execute(request), { code: "R002_EXECUTION_ID" });
 });
@@ -474,6 +477,7 @@ test("awaits durable plans, commits and snapshots across journal failures", asyn
   let fail = "ObservationPlanned";
   let observations = 0;
   const propose = request.providers["ai.propose_refund"];
+  assert.ok(propose);
   request.providers["ai.propose_refund"] = (values, context) => {
     observations++;
     assert.equal(storage.snapshot().at(-1)?.type, "ObservationPlanned");
@@ -509,6 +513,7 @@ test("awaits durable plans, commits and snapshots across journal failures", asyn
 test("rejects renamed or removed sites and out-of-order histories before dispatch", async () => {
   const { request, synthetic } = await pendingRefund();
   const events = request.journal.snapshot();
+  assert.ok(events[2]);
   for (const entries of [[...events, events[2]], events.toReversed(), events.slice(2)]) {
     await assert.rejects(execute({ ...request, journal: new MemoryJournal(entries) }),
       { code: "R003_JOURNAL" });
@@ -595,6 +600,7 @@ test("synthetic providers reject missing identities and malformed effects withou
   assert.equal(request.journal.snapshot().at(-1)?.type, "ActionFailed");
   const context = { executionId: "test", structuralIdentity: "test/action", providerIdentity: "id" };
   const refund = request.providers["payments.refund"];
+  assert.ok(refund);
   for (const amount of [-1, 0, 5.5, "100", Number.MAX_SAFE_INTEGER + 1]) {
     assert.throws(() => refund({ amount }, context), { code: "R303_PROVIDER_INPUT" });
   }
@@ -602,7 +608,9 @@ test("synthetic providers reject missing identities and malformed effects withou
     assert.throws(() => refund({ amount: 1 }, { ...context, providerIdentity }), { code: "R303_PROVIDER_INPUT" });
   }
   for (const name of ["messages.send_confirmation", "support.close_ticket"]) {
-    assert.throws(() => request.providers[name]({}, context), { code: "R303_PROVIDER_INPUT" });
+    const handler = request.providers[name];
+    assert.ok(handler);
+    assert.throws(() => handler({}, context), { code: "R303_PROVIDER_INPUT" });
   }
   const { refunds, confirmations, tickets } = synthetic.inspect();
   assert.deepEqual([refunds, confirmations, tickets], [{}, {}, {}]);

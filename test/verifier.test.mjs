@@ -3,7 +3,7 @@ import { test } from "bun:test";
 import { parse } from "../src/language/parser.mjs";
 import { verifyProgram } from "../src/verifier/source-verifier.mjs";
 import { verifyIR } from "../src/verifier/ir-verifier.mjs";
-import { fixture, foundation } from "./helpers.mjs";
+import { fixture, foundation, operation } from "./helpers.mjs";
 
 test("accepts a validated, identity-stable action", async () => {
   const { parsed, catalog } = await foundation();
@@ -30,7 +30,7 @@ test("admits recovery unknown but blocks execution", async () => {
   const { source, catalog } = await foundation();
   const unknownSource = source.replace("recovery reconcile", "recovery unknown");
   const unknownCatalog = structuredClone(catalog);
-  unknownCatalog.operations["payments.refund"].recovery = {
+  operation(unknownCatalog, "payments.refund").recovery = {
     mode: "unknown",
     evidence: { level: "unknown", source: "No provider evidence." },
   };
@@ -39,7 +39,7 @@ test("admits recovery unknown but blocks execution", async () => {
   const result = verifyProgram(parsed.ast, unknownCatalog);
   assert.equal(result.ok, true);
   assert.equal(result.executable, false);
-  assert.equal(result.diagnostics[0].code, "B206");
+  assert.equal(result.diagnostics[0]?.code, "B206");
 });
 
 test("runtime IR verifier rejects a removed provider identity", async () => {
@@ -89,7 +89,7 @@ test("runtime IR verifier requires host grants independent of declarations", asy
 test("verifies catalog structure and recovery evidence even for in-memory callers", async () => {
   const { parsed, compiled, catalog } = await foundation();
   assert.ok(parsed.ast);
-  const refund = catalog.operations["payments.refund"];
+  const refund = operation(catalog, "payments.refund");
   for (const invalid of [
     null,
     { ...refund, capability: " " },
@@ -107,14 +107,14 @@ test("verifies catalog structure and recovery evidence even for in-memory caller
 
 test("rejects shadowing, blank labels, undeclared input and unrelated observations", async () => {
   const { catalog, source } = await foundation();
-  for (const [program, code] of [
+  for (const [program, code] of /** @type {const} */ ([
     [source.replace("let proposal", "let input"), "E109"],
     [source.replace("let refund", "let proposal"), "E109"],
     [source.replace("issue-refund", " "), "E104"],
     [source.replace("input.case_id", "input.typo"), "E110"],
     [source.replace("let refund", 'let other = observe "other" ai.propose_refund {} let refund')
       .replace("reason: proposal.reason", "reason: { text: other.reason }"), "E208"],
-  ]) {
+  ])) {
     const { ast } = parse(program);
     assert.ok(ast);
     const result = verifyProgram(ast, catalog);
@@ -143,7 +143,7 @@ test("checks nested IR shape, literal ranges, paths and schema before semantic a
   }
   for (const input of [undefined, [], { type: "Schema", fields: { id: { type: "float" } } }]) {
     const result = verifyIR({ ...ir, workflow: { ...ir.workflow, input } }, catalog);
-    assert.equal(result.diagnostics[0].code, "I016");
+    assert.equal(result.diagnostics[0]?.code, "I016");
   }
 });
 
@@ -166,7 +166,7 @@ test("operation kind errors never suggest an observation mode for an action", as
 
 test("repair details contain only the provider facts needed for authoring", async () => {
   const { catalog } = await foundation();
-  Object.assign(catalog.operations["payments.refund"].recovery.evidence, { internal: "omit-this" });
+  Object.assign(operation(catalog, "payments.refund").recovery.evidence, { internal: "omit-this" });
   const { ast } = parse(await fixture("experiments/fixtures/refund.invalid.expresso"));
   assert.ok(ast);
   const result = verifyProgram(ast, catalog);
@@ -176,14 +176,14 @@ test("repair details contain only the provider facts needed for authoring", asyn
 
 test("tracks closed record fields and scalar types through validation and IR verification", async () => {
   const { source, catalog, compiled } = await foundation();
-  for (const [from, to, code] of [
+  for (const [from, to, code] of /** @type {const} */ ([
     ["identity refund.refund_id", "identity refund.missing", "E110"],
     ["identity refund.refund_id", "identity refund.order_id.length", "E110"],
     ["proposal.amount > 0", "input.case_id > 0", "E112"],
     ["proposal.amount > 0", "proposal.amount < true", "E112"],
     ["proposal.amount > 0", "input.remaining_paid", "E209"],
     ["proposal.amount > 0", "{ ok: true }", "E209"],
-  ]) {
+  ])) {
     const { ast } = parse(source.replace(from, to));
     assert.ok(ast);
     const result = verifyProgram(ast, catalog);

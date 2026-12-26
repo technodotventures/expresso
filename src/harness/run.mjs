@@ -23,6 +23,10 @@ function validateTasks(tasks) {
         || (task.surface === "expresso" && (!isNonempty(task.prompt) || !isNonempty(task.catalog)))) {
       throw new Error("Each Expresso task requires an id, surface, prompt and catalog.");
     }
+    if (task.attemptFiles !== undefined
+        && (!Array.isArray(task.attemptFiles) || ![...task.attemptFiles].every(isNonempty))) {
+      throw new Error(`Task '${task.id}' requires nonempty paths in attemptFiles.`);
+    }
     if (ids.has(task.id)) throw new Error(`Duplicate task id '${task.id}'.`);
     ids.add(task.id);
   }
