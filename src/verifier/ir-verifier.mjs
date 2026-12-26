@@ -1,5 +1,6 @@
 import { diagnostic, resultFromDiagnostics } from "../core/diagnostics.mjs";
-import { isIdentifier, isJsonData, isNonempty, isPath, isRecord } from "../language/grammar.mjs";
+import { isJsonData, isRecord } from "../core/data.mjs";
+import { isIdentifier, isNonempty, isPath } from "../language/grammar.mjs";
 import { validExpression, validGrants, validRecord, validRequirements, validSchema } from "../language/shape.mjs";
 import { verifySemantics } from "./source-verifier.mjs";
 

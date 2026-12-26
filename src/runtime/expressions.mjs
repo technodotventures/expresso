@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { isInteger, isRecord, maxRecordDepth } from "../language/grammar.mjs";
+import { isJsonData, isRecord } from "../core/data.mjs";
+import { isInteger, maxRecordDepth } from "../language/grammar.mjs";
 import { RuntimeError } from "./errors.mjs";
 
 /** @import { Expression, RecordExpression, Schema } from "../language/model.d.ts" */
@@ -48,8 +49,12 @@ export function validateInput(schema, input) {
 
 /** @param {RecordExpression} record @param {Values} environment @returns {Values} */
 export function evaluateRecord(record, environment) {
-  return Object.fromEntries(Object.entries(record.fields).map(([key, value]) =>
+  const result = Object.fromEntries(Object.entries(record.fields).map(([key, value]) =>
     [key, evaluate(value, environment)]));
+  if (!isValue(result) || !isJsonData(result)) {
+    throw new RuntimeError("R102_RECORD_LIMIT", "The constructed record exceeds the nesting or expansion limit.");
+  }
+  return result;
 }
 
 /** @param {Expression} expression @param {Values} environment @returns {unknown} */

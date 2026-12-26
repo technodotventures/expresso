@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import { filePath } from "../core/files.mjs";
-import { isJsonData, isNonempty, isRecord } from "../language/grammar.mjs";
+import { isJsonData, isRecord } from "../core/data.mjs";
+import { isNonempty } from "../language/grammar.mjs";
 import { loadCatalog } from "../providers/catalog.mjs";
 import { checkSource } from "../verifier/source-verifier.mjs";
 
@@ -16,7 +17,7 @@ import { checkSource } from "../verifier/source-verifier.mjs";
 
 /** @param {unknown} tasks @returns {asserts tasks is Task[]} */
 function validateTasks(tasks) {
-  if (!Array.isArray(tasks) || !isJsonData(tasks) || tasks.length === 0) {
+  if (!isJsonData(tasks) || !Array.isArray(tasks) || tasks.length === 0) {
     throw new Error("Experiment tasks must be a nonempty array of plain JSON data.");
   }
   const ids = new Set();

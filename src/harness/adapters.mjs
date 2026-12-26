@@ -1,5 +1,6 @@
 import { filePath } from "../core/files.mjs";
-import { isNonempty, isRecord } from "../language/grammar.mjs";
+import { isRecord } from "../core/data.mjs";
+import { isNonempty } from "../language/grammar.mjs";
 
 /** @import { Adapter } from "./run.mjs" */
 

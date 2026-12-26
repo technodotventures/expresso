@@ -1,6 +1,5 @@
-import {
-  comparisons, fieldTypes, isIdentifier, isInteger, isJsonData, isNonempty, isPath, isRecord, maxRecordDepth,
-} from "./grammar.mjs";
+import { isJsonData, isRecord } from "../core/data.mjs";
+import { comparisons, fieldTypes, isIdentifier, isInteger, isNonempty, isPath, maxRecordDepth } from "./grammar.mjs";
 
 /** @param {unknown} grants @returns {grants is string[]} */
 export function validGrants(grants) {

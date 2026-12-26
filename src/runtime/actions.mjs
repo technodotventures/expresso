@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { isNonempty, isRecord } from "../language/grammar.mjs";
+import { isRecord } from "../core/data.mjs";
+import { isNonempty } from "../language/grammar.mjs";
 import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
 import { evaluate, evaluateRecord, isValue } from "./expressions.mjs";
 import { checkExecution } from "./journal.mjs";

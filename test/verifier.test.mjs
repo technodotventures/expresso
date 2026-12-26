@@ -287,3 +287,21 @@ test("IR, grant and catalog checks reject getters without invoking them", async 
   assert.equal(verifyProgram(ast, withGetter).diagnostics[0]?.code, "C001");
   assert.equal(verifyIR(ir, withGetter).diagnostics[0]?.code, "IR_C001");
 });
+
+test("deep and highly shared program data produces diagnostics before traversal or serialization", async () => {
+  const { catalog, parsed: { ast }, compiled: { ir } } = await compileExample();
+  let deep = {};
+  for (let i = 0; i < 50000; i++) deep = { child: deep };
+  let shared = {};
+  for (let i = 0; i < 50; i++) shared = { left: shared, right: shared };
+  const text = { body: "a".repeat(65536) };
+  const revoked = Proxy.revocable({}, {});
+  revoked.revoke();
+  for (const extra of [deep, shared, Array.from({ length: 260 }, () => text), new Proxy({}, {}), revoked.proxy]) {
+    const program = { ...ast, extra };
+    const contract = { ...catalog, extra };
+    assert.equal(compile(program, catalog).diagnostics[0]?.code, "E113");
+    assert.equal(verifyIR({ ...ir, extra }, catalog).diagnostics[0]?.code, "I001");
+    assert.equal(verifyIR(ir, contract).diagnostics[0]?.code, "IR_C001");
+  }
+});

@@ -213,3 +213,25 @@ test("runtime verification sees fields that structured cloning would silently di
   assert.equal(synthetic.inspect().providerDispatches.refunds, 0);
   assert.deepEqual(request.journal.snapshot(), []);
 });
+
+test("bounds constructed records even when nesting is spread across validation steps", async () => {
+  for (const branch of [false, true]) {
+    const { request, synthetic } = await refundRequest();
+    const count = branch ? 24 : 65;
+    let previous = "input";
+    for (let i = 0; i < count; i++) {
+      const bind = "value" + i;
+      /** @type {import("../src/language/model.d.ts").Expression} */
+      const left = { type: "Reference", path: [previous] };
+      request.ir.steps.splice(i, 0, {
+        kind: "validate", source: previous, bind,
+        requirements: [{ type: "Literal", value: true }],
+        value: { type: "RecordExpression", fields: branch ? { left, right: left } : { left } },
+      });
+      previous = bind;
+    }
+    await assert.rejects(execute(request), { code: "R102_RECORD_LIMIT" });
+    assert.deepEqual(request.journal.snapshot(), []);
+    assert.equal(synthetic.inspect().providerDispatches.refunds, 0);
+  }
+});

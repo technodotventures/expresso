@@ -1,4 +1,4 @@
-import { isJsonData } from "../language/grammar.mjs";
+import { isJsonData } from "../core/data.mjs";
 
 export class RuntimeError extends Error {
   /** @param {string} code @param {string} message @param {unknown} [details] @param {ErrorOptions} [options] */
