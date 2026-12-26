@@ -20,3 +20,32 @@ jobs:
       - uses: oven-sh/setup-bun@v2.2.0
       - run: bun ci --ignore-scripts
       - run: bun run verify
+
+  node-host:
+    name: Node ${{ matrix.node }} on ubuntu-latest
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@v2.2.0
+      - run: bun ci --ignore-scripts
+      - run: bun run verify
+      - name: Verify a Node host can consume the Bun CLI recovery trace
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { execFileSync } from "node:child_process";
+          const trace = JSON.parse(execFileSync("bun",
+            ["src/cli.mjs", "demo", "customer-resolution", "--json"], { encoding: "utf8" }));
+          assert.equal(trace.status, "completed");
+          assert.ok(trace.interruption.journalEvents.includes("ActionOutcomeUnknown"));
+          assert.deepEqual(trace.recovery.externalEffects, { refunds: 1, confirmations: 1, tickets: 1 });
+          assert.deepEqual(trace.recovery.providerDispatches, trace.recovery.externalEffects);
+          NODE
