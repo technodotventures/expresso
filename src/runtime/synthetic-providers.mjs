@@ -3,7 +3,7 @@ import { isNonempty, isRecord } from "../language/grammar.mjs";
 import { isValue } from "./expressions.mjs";
 import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
 
-/** @import { Handler, Providers } from "./execute.mjs" */
+/** @import { Handler, Providers } from "./providers.mjs" */
 /** @import { Values } from "./expressions.mjs" */
 /** @typedef {{input: Values, receipt: Values}} Effect */
 

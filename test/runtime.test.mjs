@@ -8,7 +8,7 @@ import {
   execute,
   OutcomeUnknownError,
   RuntimeError,
-} from "../src/runtime/execute.mjs";
+} from "../src/index.mjs";
 import { MemoryJournal } from "../src/runtime/journal.mjs";
 import { createSyntheticProviders } from "../src/runtime/synthetic-providers.mjs";
 import { fixture, foundation, input, runtimeGrants, operation } from "./helpers.mjs";
@@ -168,7 +168,7 @@ test("fails closed before repeating a non-repeatable observation", async () => {
   };
   let observationCalls = 0;
   const synthetic = createSyntheticProviders();
-  /** @type {import("../src/runtime/execute.mjs").Providers} */
+  /** @type {import("../src/runtime/providers.mjs").Providers} */
   const providers = {
     ...synthetic.providers,
     "ai.propose_refund": async () => {
@@ -204,7 +204,7 @@ test("rejects observation input drift before redispatch", async () => {
   const executionId = "runtime-test-observation-drift";
   let observationCalls = 0;
   const synthetic = createSyntheticProviders();
-  /** @type {import("../src/runtime/execute.mjs").Providers} */
+  /** @type {import("../src/runtime/providers.mjs").Providers} */
   const providers = {
     ...synthetic.providers,
     "ai.propose_refund": async () => {
@@ -254,7 +254,7 @@ test("reconciles a structured provider identity by value", async () => {
   const synthetic = createSyntheticProviders();
   const refunds = new Map();
   let dispatches = 0;
-  /** @type {import("../src/runtime/execute.mjs").Providers} */
+  /** @type {import("../src/runtime/providers.mjs").Providers} */
   const providers = {
     ...synthetic.providers,
     "payments.refund": async (actionInput, context) => {

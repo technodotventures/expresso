@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { compile } from "../compiler/compile.mjs";
-import { execute, OutcomeUnknownError } from "../runtime/execute.mjs";
+import { execute } from "../runtime/execute.mjs";
+import { OutcomeUnknownError } from "../runtime/errors.mjs";
 import { MemoryJournal } from "../runtime/journal.mjs";
 import { createSyntheticProviders } from "../runtime/synthetic-providers.mjs";
 import { emitResult, options, readWorkflow } from "./check.mjs";
