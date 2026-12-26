@@ -7,7 +7,7 @@ import { baseBinding, expressionAnalyzer } from "./provenance.mjs";
 
 /** @import { Issue } from "../core/diagnostics.mjs" */
 /** @import { Workflow, Observe, Action } from "../language/model.d.ts" */
-/** @import { Catalog } from "../providers/catalog.mjs" */
+/** @import { Catalog, Operation } from "../providers/catalog.mjs" */
 
 /** @param {string} source @param {Catalog} catalog */
 export function checkSource(source, catalog) {
@@ -85,7 +85,7 @@ export function verifySemantics(ast, catalog) {
     }
 
     if (statement.type === "Observe") {
-      checkOperation(statement);
+      checkRecovery(statement, checkOperation(statement));
       analyze(statement.input);
       environment.set(statement.binding, { binding: baseBinding("observed"), shape: "any" });
       return;
@@ -199,16 +199,7 @@ export function verifySemantics(ast, catalog) {
       });
     }
 
-    if (operation?.recovery.mode === "unknown") {
-      add({
-        code: "B206",
-        severity: "blocker",
-        message: `Action '${statement.label}' has unknown recovery semantics and cannot execute.`,
-        location: statement.location,
-        repair: "Attach an authoritative or conformance-tested provider contract before execution.",
-      });
-    }
-
+    checkRecovery(statement, operation);
     const reconcileOperation = operation?.recovery.operation;
     if (reconcileOperation) {
       requiredRuntimeGrants.add(reconcileOperation);
@@ -220,6 +211,19 @@ export function verifySemantics(ast, catalog) {
           repair: `Add ${reconcileOperation} to grants.`,
         });
       }
+    }
+  }
+
+  /** @param {Action | Observe} statement @param {Operation | null} operation */
+  function checkRecovery(statement, operation) {
+    if (operation?.recovery.mode === "unknown") {
+      add({
+        code: "B206",
+        severity: "blocker",
+        message: `${statement.type === "Action" ? "Action" : "Observation"} '${statement.label}' has unknown recovery semantics and cannot execute.`,
+        location: statement.location,
+        repair: "Attach an authoritative or conformance-tested provider contract before execution.",
+      });
     }
   }
 

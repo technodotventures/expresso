@@ -59,7 +59,8 @@ An observation result is invisible to later steps until
 
 - committed observations replay exactly;
 - uncommitted repeatable observations may run again;
-- uncommitted manual/unknown observations stop for intervention.
+- uncommitted manual observations stop for intervention;
+- unknown observation recovery blocks execution before the first call.
 
 The current in-memory journal demonstrates ordering but is not crash-durable.
 

@@ -243,3 +243,18 @@ test("rejects malformed programmatic inputs before compilation just as the IR ve
   Object.assign(validate, { requirements: null });
   assert.equal(compile(ast, catalog).ir, null);
 });
+
+test("unknown observation recovery blocks both source and IR before initial dispatch", async () => {
+  const { parsed, catalog, compiled } = await compileExample();
+  operation(catalog, "ai.propose_refund").recovery = {
+    mode: "unknown", evidence: { level: "unknown", source: "No recovery contract" },
+  };
+  const checked = compile(parsed.ast, catalog);
+  assert.equal(checked.ok, true);
+  assert.equal(checked.executable, false);
+  assert.deepEqual(checked.diagnostics.map(d => d.code), ["B206"]);
+  assert.match(checked.diagnostics[0]?.message ?? "", /Observation/);
+  const runtime = verifyIR(compiled.ir, catalog);
+  assert.equal(runtime.executable, false);
+  assert.deepEqual(runtime.diagnostics.map(d => d.code), ["IR_B206"]);
+});

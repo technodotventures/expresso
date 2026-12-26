@@ -89,7 +89,8 @@ Semantics:
 5. The bound value carries `observed` uncertainty provenance.
 
 An observation may be repeated only according to its provider contract and only
-before a result has committed.
+before a result has committed. An observation with unknown recovery blocks
+execution, including its initial call.
 
 ## `validate`
 
