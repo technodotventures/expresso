@@ -1,5 +1,5 @@
 import {
-  comparisons, fieldTypes, isIdentifier, isInteger, isNonempty, isPath, isRecord, maxRecordDepth,
+  comparisons, fieldTypes, isIdentifier, isInteger, isJsonData, isNonempty, isPath, isRecord, maxRecordDepth,
 } from "./grammar.mjs";
 
 /** @param {unknown} grants @returns {grants is string[]} */
@@ -78,7 +78,9 @@ function validStructure(value) {
 
 /** @param {unknown} value */
 export function checkWorkflow(value) {
-  if (!validStructure(value)) return { code: "E113", message: "Malformed workflow syntax tree." };
+  if (!isJsonData(value) || !validStructure(value)) {
+    return { code: "E113", message: "Expected a workflow syntax tree containing only JSON data." };
+  }
   if (!value.statements.every(validExpressions)) return { code: "E111", message: "Invalid workflow expression." };
   return { workflow: value };
 }

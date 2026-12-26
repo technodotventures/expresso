@@ -258,3 +258,20 @@ test("unknown observation recovery blocks both source and IR before initial disp
   assert.equal(runtime.executable, false);
   assert.deepEqual(runtime.diagnostics.map(d => d.code), ["IR_B206"]);
 });
+
+test("rejects hidden nonportable data instead of emitting an IR that cannot be saved", async () => {
+  const cycle = {};
+  Object.assign(cycle, { cycle });
+  for (const extra of [() => {}, 1n, cycle, { nested: undefined }, NaN, new Map(), new Date()]) {
+    const { parsed: { ast }, catalog, compiled: { ir } } = await compileExample();
+    Object.assign(ast.input, { extra });
+    const result = compile(ast, catalog);
+    assert.equal(result.ir, null);
+    assert.equal(result.diagnostics[0]?.code, "E113");
+    Object.assign(ir.workflow.input, { extra });
+    assert.equal(verifyIR(ir, catalog).diagnostics[0]?.code, "I001");
+  }
+  const { parsed: { ast }, catalog } = await compileExample();
+  Object.defineProperty(ast.input, "type", { enumerable: false });
+  assert.equal(compile(ast, catalog).ir, null);
+});

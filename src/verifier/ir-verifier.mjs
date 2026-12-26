@@ -1,5 +1,5 @@
 import { diagnostic, resultFromDiagnostics } from "../core/diagnostics.mjs";
-import { isIdentifier, isNonempty, isPath, isRecord } from "../language/grammar.mjs";
+import { isIdentifier, isJsonData, isNonempty, isPath, isRecord } from "../language/grammar.mjs";
 import { validExpression, validGrants, validRecord, validRequirements, validSchema } from "../language/shape.mjs";
 import { verifySemantics } from "./source-verifier.mjs";
 
@@ -70,6 +70,7 @@ function validShape(ir, diagnostics) {
       if (!isNonempty(step.recovery)) reject("I015", `Missing recovery semantics at step ${index}.`);
     }
   }
+  if (!diagnostics.length && !isJsonData(ir)) reject("I001", "IR must contain only JSON data.");
   return diagnostics.length === 0;
 }
 

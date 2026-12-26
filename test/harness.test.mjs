@@ -142,3 +142,13 @@ test("uses one catalog snapshot throughout a run and keeps unrelated task data p
   assert.deepEqual(result.results.map(item => item.taskId), ["one", "two"]);
   assert.equal(result.totals.verified, 2);
 });
+
+test("refuses adapter metadata that cannot be preserved in a JSON experiment report", async () => {
+  const suite = await loadTasks("experiments/tasks.json");
+  const cycle = {};
+  Object.assign(cycle, { cycle });
+  for (const metadata of [1n, { nested: NaN }, cycle, new Map()]) {
+    const adapter = { name: "offline", generate: () => ({ source: "workflow Example {}", metadata }) };
+    await assert.rejects(runExperiment({ ...suite, adapter }), /metadata must contain only JSON/);
+  }
+});

@@ -1,6 +1,6 @@
 import { dirname } from "node:path";
 import { filePath } from "../core/files.mjs";
-import { isNonempty, isRecord } from "../language/grammar.mjs";
+import { isJsonData, isNonempty, isRecord } from "../language/grammar.mjs";
 import { loadCatalog } from "../providers/catalog.mjs";
 import { checkSource } from "../verifier/source-verifier.mjs";
 
@@ -90,6 +90,9 @@ export async function runExperiment({
       const source = typeof generated === "string" ? generated : generated?.source;
       if (typeof source !== "string") throw new Error("Adapter must supply a workflow source string.");
       const modelMetadata = typeof generated === "string" ? undefined : generated.metadata;
+      if (modelMetadata !== undefined && !isJsonData(modelMetadata)) {
+        throw new Error("Adapter metadata must contain only JSON data.");
+      }
       const checked = checkSource(source, contract);
       diagnostics = checked.diagnostics;
       rounds.push({
