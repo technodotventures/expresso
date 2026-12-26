@@ -70,9 +70,9 @@ GitHub-hosted publication automatically supplies npm provenance.
 After publication, test from a new empty directory:
 
 ```bash
-bunx @technodotventures/expresso --version
-bunx @technodotventures/expresso init
-bunx @technodotventures/expresso check expresso/refund.expresso
+bunx --bun @technodotventures/expresso --version
+bunx --bun @technodotventures/expresso init
+bunx --bun @technodotventures/expresso check expresso/refund.expresso
 ```
 
 Confirm the reported version matches the tag, initialization does not overwrite

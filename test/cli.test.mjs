@@ -1,7 +1,7 @@
 import metadata from "../package.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { runScript } from "./helpers.mjs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { link, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { onTestFinished, test } from "bun:test";
@@ -166,4 +166,33 @@ test("requires decimal round counts before starting an experiment", async () => 
       undefined, 1);
     assert.match(result.stderr, /--max-rounds must be a positive/);
   }
+});
+
+test("replaces only the requested output file and preserves hard-linked inputs", async () => {
+  const project = await mkdtemp(resolve(tmpdir(), "expresso-save-"));
+  onTestFinished(() => rm(project, { recursive: true, force: true }));
+  await runScript([cli, "init"], project);
+  const workflow = resolve(project, "expresso/refund.expresso");
+  const output = resolve(project, "build/workflow.json");
+  const previous = resolve(project, "previous.json");
+  const args = [cli, "compile", workflow, "--out", output];
+  await runScript(args, project);
+  assert.equal((await Bun.file(output).json()).irVersion, "1");
+  await link(output, previous);
+  await Bun.write(previous, "previous");
+  await runScript(args, project);
+  assert.equal(await Bun.file(previous).text(), "previous");
+  assert.equal((await Bun.file(output).json()).irVersion, "1");
+  assert.deepEqual(await readdir(resolve(project, "build")), ["workflow.json"]);
+  await rm(output);
+  await link(workflow, output);
+  const failure = await runScript(args, project, 1);
+  assert.match(failure.stderr, /overwrite input/);
+  assert.match(await Bun.file(workflow).text(), /^workflow RefundCustomer/);
+});
+
+test("treats --json after an option terminator as a filename on errors", async () => {
+  const { stdout, stderr } = await runScript([cli, "check", "--", "--json"], undefined, 1);
+  assert.equal(stdout, "");
+  assert.match(stderr, /ERROR:/);
 });

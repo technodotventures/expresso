@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { checkCommand, reportError } from "../src/cli/check.mjs";
+import { checkCommand, jsonRequested, reportError } from "../src/cli/check.mjs";
 
 const [, , command, ...args] = Bun.argv;
 try {
@@ -12,5 +12,5 @@ try {
     throw new Error(`Unknown command '${command}'.`);
   }
 } catch (error) {
-  reportError(error, args.includes("--json"));
+  reportError(error, jsonRequested(args));
 }

@@ -994,6 +994,11 @@ function verifyProgram(ast, catalog) {
 }
 
 // src/cli/check.mjs
+function jsonRequested(args) {
+  const end = args.indexOf("--");
+  const flag = args.indexOf("--json");
+  return flag !== -1 && (end === -1 || flag < end);
+}
 function options(args, allowed = []) {
   const flags = {};
   const positional = [];
@@ -1093,5 +1098,5 @@ try {
     throw new Error(`Unknown command '${command}'.`);
   }
 } catch (error) {
-  reportError(error, args.includes("--json"));
+  reportError(error, jsonRequested(args));
 }

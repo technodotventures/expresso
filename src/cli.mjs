@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 
-import { constants, copyFile, mkdir, stat, unlink } from "node:fs/promises";
-import { relative, resolve } from "node:path";
+import { access, constants, copyFile, lstat, mkdir, open, rename, stat, unlink } from "node:fs/promises";
+import { dirname, relative, resolve } from "node:path";
 import metadata from "../package.json" with { type: "json" };
-import { catalogPath, checkCommand, emitResult, options, readWorkflow, reportError, singleFile } from "./cli/check.mjs";
+import { catalogPath, checkCommand, emitResult, jsonRequested, options, readWorkflow, reportError, singleFile } from "./cli/check.mjs";
 import { demoCommand } from "./cli/demo.mjs";
 import { formatDiagnostic } from "./core/diagnostics.mjs";
 import { compile } from "./compiler/compile.mjs";
@@ -56,7 +56,7 @@ Usage:
       throw new Error(`Unknown command '${command}'. Run 'expresso help'.`);
   }
 } catch (error) {
-  reportError(error, (command === "check" || command === "compile") && args.includes("--json"));
+  reportError(error, (command === "check" || command === "compile") && jsonRequested(args));
 }
 
 async function initCommand() {
@@ -79,7 +79,7 @@ async function initCommand() {
     throw error;
   }
   console.log(`Initialized Expresso in ${directory}\n`);
-  console.log(`  bunx ${metadata.name} check ${JSON.stringify(relative(process.cwd(), workflow))}`);
+  console.log(`  bunx --bun ${metadata.name} check ${JSON.stringify(relative(process.cwd(), workflow))}`);
 }
 
 async function compileCommand() {
@@ -97,8 +97,7 @@ async function compileCommand() {
     return;
   }
   if (out) {
-    await protectInputs(out, [file, path ?? bundled]);
-    await save(out, result.ir);
+    await save(out, result.ir, [file, path ?? bundled]);
   }
   if (json) {
     emitResult(result, file, true);
@@ -119,8 +118,8 @@ async function experimentCommand() {
   }
   const suite = await loadTasks(file);
   const modelCommand = flags["model-command"];
+  const inputs = [file];
   if (flags.out) {
-    const inputs = [file];
     const executable = modelCommand && Bun.which(modelCommand);
     if (executable) inputs.push(executable);
     for (const task of suite.tasks) {
@@ -138,16 +137,16 @@ async function experimentCommand() {
     maxRounds: rounds === undefined ? undefined : Number(rounds),
   });
   if (flags.out) {
-    await save(flags.out, result);
+    await save(flags.out, result, inputs);
     console.log(`Wrote ${resolve(flags.out)}`);
   } else console.log(JSON.stringify(result, null, 2));
   process.exitCode = result.totals.verified === result.totals.tasks ? 0 : 1;
 }
 
 /** @param {string} path */
-async function fileInfo(path) {
+async function fileInfo(path, follow = true) {
   try {
-    return await stat(path);
+    return follow ? await stat(path, { bigint: true }) : await lstat(path, { bigint: true });
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
     throw error;
@@ -156,8 +155,9 @@ async function fileInfo(path) {
 
 /** @param {string} output @param {string[]} inputs */
 async function protectInputs(output, inputs) {
-  const target = await fileInfo(output);
-  if (!target) return;
+  const target = await fileInfo(output, false);
+  if (!target) return 0o600;
+  if (target.isSymbolicLink()) throw new Error(`Refusing to replace output symlink '${output}'.`);
   if (!target.isFile()) throw new Error(`Expected an output file at '${output}'.`);
   for (const path of new Set(inputs)) {
     const source = await fileInfo(path);
@@ -165,9 +165,28 @@ async function protectInputs(output, inputs) {
       throw new Error(`Refusing to overwrite input file '${path}'.`);
     }
   }
+  await access(output, constants.W_OK);
+  return Number(target.mode & 0o777n);
 }
 
-/** @param {string} output @param {object} value */
-async function save(output, value) {
-  await Bun.write(output, JSON.stringify(value, null, 2) + "\n");
+/** @param {string} output @param {object} value @param {string[]} inputs */
+async function save(output, value, inputs) {
+  const path = resolve(output);
+  const directory = dirname(path);
+  const mode = await protectInputs(path, inputs);
+  const data = JSON.stringify(value, null, 2) + "\n";
+  await mkdir(directory, { recursive: true });
+  const temporary = resolve(directory, `.expresso-${crypto.randomUUID()}.tmp`);
+  const file = await open(temporary, "wx", mode);
+  try {
+    try {
+      await file.writeFile(data);
+    } finally {
+      await file.close();
+    }
+    await rename(temporary, path);
+  } catch (error) {
+    await unlink(temporary);
+    throw error;
+  }
 }

@@ -10,6 +10,13 @@ import { verifyProgram } from "../verifier/source-verifier.mjs";
 /** @import { Result } from "../core/diagnostics.mjs" */
 /** @typedef {"catalog" | "out" | "model-command" | "max-rounds"} ValueOption */
 
+/** @param {string[]} args */
+export function jsonRequested(args) {
+  const end = args.indexOf("--");
+  const flag = args.indexOf("--json");
+  return flag !== -1 && (end === -1 || flag < end);
+}
+
 /** @param {string[]} args @param {(ValueOption | "json")[]} allowed */
 export function options(args, allowed = []) {
   /** @type {Partial<Record<ValueOption, string>> & {json?: boolean}} */
