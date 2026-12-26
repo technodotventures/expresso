@@ -106,7 +106,8 @@ Guessing a stronger mode cannot resolve a missing provider contract. A model
 can repair an incorrect mode when the catalog has the answer.
 Use a trusted executable with a minimal environment. Adapters must never log
 secrets to standard output because stdout is the JSON protocol. `metadata` is
-optional and is copied into the experiment round.
+optional and is copied into the experiment round. In-process adapters must
+return metadata that can be saved as plain JSON.
 
 ## Task suite
 

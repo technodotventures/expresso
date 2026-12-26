@@ -14,9 +14,13 @@ All notable changes to Expresso are recorded here.
 - Journal implementations can provide asynchronous `snapshot(executionId)`
   and `append(event)` methods. The in-memory journal indexes executions.
   Calling `snapshot()` returns all entries.
-- Replay requires a dispatch before direct completion or failure, and a
-  receipt for a recovered completion. Older histories missing this evidence
-  are rejected.
+- Replay requires an `executionHash` on every plan, a dispatch before direct
+  completion or failure, and a durable receipt for every completion. Finish
+  in-flight runs on their original runtime before upgrading. Older journals
+  without this evidence cannot safely resume on the new runtime.
+- Unknown recovery on an observation blocks execution before the first
+  provider call. The runtime requires plain JSON data for host inputs,
+  provider replies and journal records.
 - The experiment runner stops when provider recovery evidence is missing.
   It checks every catalog before generation and limits combined adapter
   output to 4 MiB. Round limits must be positive decimal integers.
@@ -35,6 +39,12 @@ All notable changes to Expresso are recorded here.
 - Recovery validates the recorded order of provider sites and checks the
   original input, identity and recovery contract before replay. Ambiguous
   lookup results leave the action pending.
+- A replay cannot add or drop future actions. Journal callbacks cannot
+  change the request sent to a provider, and a reentrant host callback
+  cannot start a second dispatch on the same journal and execution ID.
+- Restoring grouped journal histories preserves the highest sequence number.
+- Unicode line separators end comments. Negative zero is rejected before
+  JSON persistence can change an identity.
 - The runtime checks remaining provider handlers before dispatching a new
   action. Synthetic handlers reject incomplete requests.
 - CLI output writes preserve inputs and replace completed files atomically.
