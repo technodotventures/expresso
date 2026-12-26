@@ -53,8 +53,8 @@ fixtures, specification, tests, README and license. Keep CI workflows and
 repository release scripts out of the package.
 
 The Codex and Claude Code plugin manifests must pass their platform validators.
-Rebuild with the pinned Bun version and confirm the generated checker and
-catalog match the release manifest.
+Rebuild with the pinned Bun version and confirm the generated checker, including
+its embedded provider catalog, matches the release manifest.
 
 ## 3. Tag and publish npm
 

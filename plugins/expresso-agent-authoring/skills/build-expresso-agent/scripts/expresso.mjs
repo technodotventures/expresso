@@ -1,12 +1,121 @@
 #!/usr/bin/env bun
 // @bun
 
-// scripts/plugin-entry.mjs
-import { resolve as resolve2 } from "path";
-
 // src/cli/check.mjs
 import { lstat } from "fs/promises";
 import { dirname, resolve } from "path";
+// providers/catalog.json
+var catalog_default = {
+  catalogVersion: "1",
+  generatedAt: "2026-09-14",
+  operations: {
+    "ai.propose_refund": {
+      kind: "observation",
+      description: "Synthetic model proposes refund fields from a case.",
+      recovery: {
+        mode: "repeatable",
+        evidence: {
+          level: "developer_asserted",
+          source: "Bundled synthetic provider used for examples and conformance tests."
+        }
+      },
+      sensitivity: "sensitive"
+    },
+    "payments.lookup_refund": {
+      kind: "observation",
+      description: "Synthetic authoritative lookup by caller-supplied refund identity.",
+      recovery: {
+        mode: "repeatable",
+        evidence: {
+          level: "conformance_tested",
+          source: "Local synthetic provider test suite."
+        }
+      },
+      sensitivity: "sensitive"
+    },
+    "payments.refund": {
+      kind: "action",
+      description: "Synthetic refund action for failure-injection tests.",
+      capability: "finance.refund",
+      providerIdentity: {
+        source: "workflow",
+        field: "refund_id",
+        transmittedAs: "providerIdentity"
+      },
+      recovery: {
+        mode: "reconcile",
+        operation: "payments.lookup_refund",
+        evidence: {
+          level: "conformance_tested",
+          source: "Local synthetic lost-response and reconciliation tests."
+        }
+      },
+      sensitivity: "sensitive"
+    },
+    "messages.lookup_confirmation": {
+      kind: "observation",
+      description: "Synthetic authoritative lookup for a customer confirmation.",
+      recovery: {
+        mode: "repeatable",
+        evidence: {
+          level: "conformance_tested",
+          source: "Local synthetic customer-resolution test suite."
+        }
+      },
+      sensitivity: "sensitive"
+    },
+    "messages.send_confirmation": {
+      kind: "action",
+      description: "Synthetic customer-confirmation action for conformance tests.",
+      capability: "messages.send",
+      providerIdentity: {
+        source: "workflow",
+        field: "case_id",
+        transmittedAs: "providerIdentity"
+      },
+      recovery: {
+        mode: "reconcile",
+        operation: "messages.lookup_confirmation",
+        evidence: {
+          level: "conformance_tested",
+          source: "Local synthetic customer-resolution test suite."
+        }
+      },
+      sensitivity: "sensitive"
+    },
+    "support.lookup_ticket": {
+      kind: "observation",
+      description: "Synthetic authoritative lookup for a support ticket.",
+      recovery: {
+        mode: "repeatable",
+        evidence: {
+          level: "conformance_tested",
+          source: "Local synthetic customer-resolution test suite."
+        }
+      },
+      sensitivity: "sensitive"
+    },
+    "support.close_ticket": {
+      kind: "action",
+      description: "Synthetic support-ticket close action for conformance tests.",
+      capability: "support.close",
+      providerIdentity: {
+        source: "workflow",
+        field: "case_id",
+        transmittedAs: "providerIdentity"
+      },
+      recovery: {
+        mode: "reconcile",
+        operation: "support.lookup_ticket",
+        evidence: {
+          level: "conformance_tested",
+          source: "Local synthetic customer-resolution test suite."
+        }
+      },
+      sensitivity: "sensitive"
+    }
+  }
+};
 
 // src/core/diagnostics.mjs
 function diagnostic({ severity = "error", ...item }) {
@@ -882,7 +991,7 @@ function singleFile(positional, command) {
     throw new Error(`${command} requires exactly one file.`);
   return resolve(positional[0]);
 }
-async function catalogPath(file, bundled, requested) {
+async function catalogPath(file, requested) {
   if (requested)
     return resolve(requested);
   for (const path of new Set([resolve(dirname(file), "providers.json"), resolve("expresso/providers.json")])) {
@@ -894,17 +1003,17 @@ async function catalogPath(file, bundled, requested) {
         throw error;
     }
   }
-  return bundled;
+  return null;
 }
 async function readWorkflow(file, path) {
   const source = await Bun.file(file).text();
-  const catalog = await loadCatalog(path);
+  const catalog = path ? await loadCatalog(path) : catalog_default;
   return { source, catalog, parsed: parse(source) };
 }
-async function checkCommand(args, bundled) {
+async function checkCommand(args) {
   const { positional, json, catalog: requested } = options(args, ["catalog", "json"]);
   const file = singleFile(positional, "check");
-  const path = await catalogPath(file, bundled, requested);
+  const path = await catalogPath(file, requested);
   const { parsed, catalog } = await readWorkflow(file, path);
   emitResult(parsed.ast ? verifyProgram(parsed.ast, catalog) : parsed, file, json);
 }
@@ -938,7 +1047,7 @@ function reportError(error, json = false) {
 var [, , command, ...args] = Bun.argv;
 try {
   if (command === "check") {
-    await checkCommand(args, resolve2(import.meta.dir, "generated/providers/catalog.json"));
+    await checkCommand(args);
   } else if (command === undefined || ["help", "--help", "-h"].includes(command)) {
     console.log(`Expresso authoring checker
 

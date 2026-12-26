@@ -5,8 +5,8 @@ import { MemoryJournal } from "../runtime/journal.mjs";
 import { createSyntheticProviders } from "../runtime/synthetic-providers.mjs";
 import { emitResult, options, readWorkflow } from "./check.mjs";
 
-/** @param {string[]} args @param {string} bundled */
-export async function demoCommand(args, bundled) {
+/** @param {string[]} args */
+export async function demoCommand(args) {
   const { positional, json } = options(args, ["json"]);
   if (positional.length > 1) throw new Error("demo accepts at most one scenario.");
   const [scenario = "lost-response"] = positional;
@@ -21,7 +21,7 @@ export async function demoCommand(args, bundled) {
   const example = customer ? scenario : "refund";
   const base = resolve(import.meta.dir, "../../examples", example);
   const file = `${base}.expresso`;
-  const { parsed, source, catalog } = await readWorkflow(file, bundled);
+  const { parsed, source, catalog } = await readWorkflow(file);
   if (!parsed.ast) {
     emitResult(parsed, file, json);
     return;

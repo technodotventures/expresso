@@ -11,16 +11,16 @@ const bundle = await Bun.build({
 });
 if (!bundle.success) throw new AggregateError(bundle.logs, "Could not bundle the authoring checker.");
 
-const files = new Map([
-  ["expresso.mjs", await bundle.outputs[0].text()],
-  ["generated/providers/catalog.json", await Bun.file(resolve(root, "providers/catalog.json")).text()],
-]);
+const checker = await bundle.outputs[0].text();
 const manifest = {
   compilerPackage: metadata.name,
   compilerVersion: metadata.version,
-  files: Object.fromEntries(files.entries().map(([path, text]) => [path, Bun.SHA256.hash(text, "hex")])),
+  files: { "expresso.mjs": Bun.SHA256.hash(checker, "hex") },
 };
-files.set("generated/manifest.json", JSON.stringify(manifest, null, 2) + "\n");
+const files = new Map([
+  ["expresso.mjs", checker],
+  ["generated/manifest.json", JSON.stringify(manifest, null, 2) + "\n"],
+]);
 
 const stale = [];
 for (const [name, expected] of files) {

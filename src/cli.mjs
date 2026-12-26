@@ -20,13 +20,13 @@ try {
       await initCommand();
       break;
     case "check":
-      await checkCommand(args, bundled);
+      await checkCommand(args);
       break;
     case "compile":
       await compileCommand();
       break;
     case "demo":
-      await demoCommand(args, bundled);
+      await demoCommand(args);
       break;
     case "experiment":
       await experimentCommand();
@@ -85,7 +85,7 @@ async function initCommand() {
 async function compileCommand() {
   const { positional, json, catalog: requested, out } = options(args, ["catalog", "json", "out"]);
   const file = singleFile(positional, "compile");
-  const path = await catalogPath(file, bundled, requested);
+  const path = await catalogPath(file, requested);
   const { source, catalog, parsed } = await readWorkflow(file, path);
   if (!parsed.ast) {
     emitResult(parsed, file, json);
@@ -97,7 +97,7 @@ async function compileCommand() {
     return;
   }
   if (out) {
-    await protectInputs(out, [file, path]);
+    await protectInputs(out, [file, path ?? bundled]);
     await save(out, result.ir);
   }
   if (json) {

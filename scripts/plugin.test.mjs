@@ -56,7 +56,9 @@ test("bundled checker works from an unrelated project", async () => {
   onTestFinished(() => rm(project, { recursive: true, force: true }));
   await copyFile(resolve("examples/refund.expresso"), resolve(project, "agent.expresso"));
 
-  const checked = await runScript([checker, "check", "agent.expresso"], project);
+  const standalone = resolve(project, "standalone.mjs");
+  await copyFile(checker, standalone);
+  const checked = await runScript([standalone, "check", "agent.expresso"], project);
   assert.match(checked.stdout, /VERIFIED/);
 });
 

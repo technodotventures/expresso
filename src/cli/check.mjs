@@ -1,10 +1,12 @@
 import { lstat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import bundled from "../../providers/catalog.json" with { type: "json" };
 import { diagnostic, formatDiagnostic, resultFromDiagnostics } from "../core/diagnostics.mjs";
 import { parse } from "../language/parser.mjs";
 import { CatalogError, loadCatalog } from "../providers/catalog.mjs";
 import { verifyProgram } from "../verifier/source-verifier.mjs";
 
+/** @import { Catalog } from "../providers/catalog.mjs" */
 /** @import { Result } from "../core/diagnostics.mjs" */
 /** @typedef {"catalog" | "out" | "model-command" | "max-rounds"} ValueOption */
 
@@ -43,8 +45,8 @@ export function singleFile(positional, command) {
   return resolve(positional[0]);
 }
 
-/** @param {string} file @param {string} bundled @param {string} [requested] */
-export async function catalogPath(file, bundled, requested) {
+/** @param {string} file @param {string} [requested] */
+export async function catalogPath(file, requested) {
   if (requested) return resolve(requested);
   for (const path of new Set([resolve(dirname(file), "providers.json"), resolve("expresso/providers.json")])) {
     try {
@@ -54,21 +56,21 @@ export async function catalogPath(file, bundled, requested) {
       if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
     }
   }
-  return bundled;
+  return null;
 }
 
-/** @param {string} file @param {string} path */
+/** @param {string} file @param {string | null} [path] */
 export async function readWorkflow(file, path) {
   const source = await Bun.file(file).text();
-  const catalog = await loadCatalog(path);
+  const catalog = path ? await loadCatalog(path) : /** @type {Catalog} */ (bundled);
   return { source, catalog, parsed: parse(source) };
 }
 
-/** @param {string[]} args @param {string} bundled */
-export async function checkCommand(args, bundled) {
+/** @param {string[]} args */
+export async function checkCommand(args) {
   const { positional, json, catalog: requested } = options(args, ["catalog", "json"]);
   const file = singleFile(positional, "check");
-  const path = await catalogPath(file, bundled, requested);
+  const path = await catalogPath(file, requested);
   const { parsed, catalog } = await readWorkflow(file, path);
   emitResult(parsed.ast ? verifyProgram(parsed.ast, catalog) : parsed, file, json);
 }
