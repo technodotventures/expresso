@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { isNonempty, isRecord } from "../language/grammar.mjs";
 import { verifyIR } from "../verifier/ir-verifier.mjs";
+import { readHistory } from "./journal.mjs";
 import { evaluate, evaluateRecord, isValue, validateInput } from "./expressions.mjs";
 import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
 
@@ -15,7 +16,7 @@ export { OutcomeUnknownError, RuntimeError };
  * @typedef {(input: Values, context: Context) => unknown} Handler
  * @typedef {Record<string, Handler>} Providers
  * @typedef {{ catalog: Catalog, providers: Providers, executionId: string, journal: Journal }} Host
- * @typedef {Host & { environment: Values }} Run
+ * @typedef {Host & { environment: Values, sites: Awaited<ReturnType<typeof readHistory>>["sites"] }} Run
  */
 
 /** @type {WeakMap<Journal, Set<string>>} */
@@ -35,7 +36,7 @@ export async function execute(request) {
     throw new RuntimeError("R002_EXECUTION_ID",
       "Supply a nonempty executionId without the reserved /observe: or /action: site markers.");
   }
-  if (!journal || typeof journal.find !== "function" || typeof journal.append !== "function"
+  if (!journal || typeof journal.append !== "function"
       || typeof journal.snapshot !== "function") {
     throw new RuntimeError("R003_JOURNAL", "A journal is required.");
   }
@@ -49,10 +50,12 @@ export async function execute(request) {
   /** @type {Values} */
   const environment = Object.create(null);
   environment.input = input;
-  const run = { executionId, journal, catalog, providers: { ...request.providers }, environment };
+  const providers = { ...request.providers };
   running.set(journal, active);
   active.add(executionId);
   try {
+    const { sites } = await readHistory(journal, executionId, ir.steps);
+    const run = { executionId, journal, catalog, providers, environment, sites };
     for (const step of ir.steps) {
       switch (step.kind) {
         case "observe":
@@ -73,11 +76,15 @@ export async function execute(request) {
       }
     }
 
+    const history = await readHistory(journal, executionId, ir.steps);
+    if (!history.complete) {
+      throw new RuntimeError("R003_JOURNAL", "Journal is missing committed events.");
+    }
     return {
       status: "completed",
       executionId,
       values: structuredClone(environment),
-      journal: journal.snapshot(),
+      journal: history.entries,
     };
   } finally {
     active.delete(executionId);
@@ -85,21 +92,20 @@ export async function execute(request) {
 }
 
 /** @param {ObservationStep} step @param {Run} run */
-async function observe(step, { catalog, providers, environment, executionId, journal }) {
+async function observe(step, { catalog, providers, environment, executionId, journal, sites }) {
   const { operation, structuralSite } = step;
   const structuralIdentity = `${executionId}/${structuralSite}`;
   const recovery = catalog.operations[operation].recovery.mode;
   const input = evaluateRecord(step.input, environment);
-  const planned = journal.find("ObservationPlanned", structuralIdentity);
+  const { plan: planned, completion: committed } = sites.get(structuralIdentity) ?? {};
   const frozenInput = planned ? planned.input : input;
-  const committed = journal.find("ObservationCommitted", structuralIdentity);
   if (!frozenInput || (planned && (planned.operation !== operation || planned.recovery !== recovery
       || !isDeepStrictEqual(frozenInput, input)))) {
     throw new RuntimeError("R202_OBSERVATION_PLAN_DRIFT",
       `Observation plan for '${step.label}' changed after planning.`);
   }
   if (committed) {
-    if (!planned || committed.operation !== operation || !isValue(committed.output)) {
+    if (!isValue(committed.output)) {
       throw new RuntimeError("R003_JOURNAL", `Invalid committed observation '${step.label}'.`);
     }
     return committed.output;
@@ -111,28 +117,27 @@ async function observe(step, { catalog, providers, environment, executionId, jou
 
   const handler = providerHandler(providers, operation);
   if (!planned) {
-    journal.append({ type: "ObservationPlanned", structuralIdentity, operation, input, recovery });
+    await journal.append({ type: "ObservationPlanned", structuralIdentity, operation, input, recovery });
   }
   const output = structuredClone(await handler(structuredClone(frozenInput),
     { executionId, structuralIdentity }));
   if (!isValue(output)) {
     throw new RuntimeError("R301_PROVIDER_RESULT", `Invalid observation result from '${operation}'.`);
   }
-  journal.append({ type: "ObservationCommitted", structuralIdentity, operation, output });
+  await journal.append({ type: "ObservationCommitted", structuralIdentity, operation, output });
   return output;
 }
 
 /** @param {ActionStep} step @param {Run} run */
-async function executeAction(step, { catalog, providers, environment, executionId, journal }) {
+async function executeAction(step, { catalog, providers, environment, executionId, journal, sites }) {
   const { operation, recovery, structuralSite, label } = step;
   const structuralIdentity = `${executionId}/${structuralSite}`;
   const recoveryOperation = catalog.operations[operation].recovery.operation;
   const providerIdentity = evaluate(step.providerIdentity, environment);
   const input = evaluateRecord(step.input, environment);
-  const planned = journal.find("ActionPlanned", structuralIdentity);
+  const { plan: planned, completion: completed } = sites.get(structuralIdentity) ?? {};
   const frozenInput = planned ? planned.input : input;
   if (!frozenInput) throw new RuntimeError("R003_JOURNAL", "Missing planned action input.");
-  const completed = journal.find("ActionCompleted", structuralIdentity);
   const identity = {
     structuralIdentity, operation,
     providerIdentity: planned ? planned.providerIdentity : providerIdentity,
@@ -152,13 +157,7 @@ async function executeAction(step, { catalog, providers, environment, executionI
         { planned: planned.input, evaluated: input });
     }
   }
-  if (completed) {
-    if (!planned || completed.operation !== operation
-        || !isDeepStrictEqual(completed.providerIdentity, providerIdentity)) {
-      throw new RuntimeError("R003_JOURNAL", `Invalid completed action '${label}'.`);
-    }
-    return;
-  }
+  if (completed) return;
   if (planned && recovery === "manual") {
     throw new RuntimeError("R201_MANUAL_RECOVERY", `Action '${label}' requires manual recovery.`);
   }
@@ -174,7 +173,7 @@ async function executeAction(step, { catalog, providers, environment, executionI
       throw new RuntimeError("R301_PROVIDER_RESULT", `Inconclusive reconciliation for '${label}'.`);
     }
     if (recovered.found) {
-      journal.append({ type: "ActionCompleted", ...identity, recovered: true, output: recovered.result });
+      await journal.append({ type: "ActionCompleted", ...identity, recovered: true, output: recovered.result });
       return;
     }
   }
@@ -182,7 +181,7 @@ async function executeAction(step, { catalog, providers, environment, executionI
   const handler = providerHandler(providers, operation);
   if (!planned) {
     if (recoveryOperation) providerHandler(providers, recoveryOperation);
-    journal.append({ type: "ActionPlanned", ...identity, input, recovery, recoveryOperation });
+    await journal.append({ type: "ActionPlanned", ...identity, input, recovery, recoveryOperation });
   }
   let output;
   try {
@@ -191,12 +190,12 @@ async function executeAction(step, { catalog, providers, environment, executionI
     });
   } catch (error) {
     if (!(error instanceof OutcomeUnknownError)) {
-      journal.append({ type: "ActionFailed", ...identity,
+      await journal.append({ type: "ActionFailed", ...identity,
         error: error instanceof Error ? error.message : String(error) });
     }
     throw error;
   }
-  journal.append({ type: "ActionCompleted", ...identity, recovered: false, output });
+  await journal.append({ type: "ActionCompleted", ...identity, recovered: false, output });
 }
 
 /** @param {Providers} providers @param {string} operation */

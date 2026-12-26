@@ -1,48 +1,91 @@
+import { isDeepStrictEqual } from "node:util";
+import { RuntimeError } from "./errors.mjs";
+
+/** @import { Step } from "../compiler/compile.mjs" */
 /** @import { Values } from "./expressions.mjs" */
 /**
  * @typedef {{ type: string, structuralIdentity: string, operation?: string,
  *   input?: Values, output?: unknown, recovery?: string, recoveryOperation?: string,
  *   providerIdentity?: unknown, recovered?: boolean, error?: string,
  *   sequence?: number, recordedAt?: string }} Entry
- * @typedef {Pick<MemoryJournal, "find" | "append" | "snapshot">} Journal
+ * @typedef {{ append(entry: Entry): unknown, snapshot(): Entry[] | Promise<Entry[]> }} Journal
+ * @typedef {{ plan: Entry, completion?: Entry }} Site
  */
 
 export class MemoryJournal {
   /** @type {Entry[]} */
   #entries;
-  /** @type {Map<string, Entry>} */
-  #latest = new Map();
 
   /** @param {Entry[]} entries */
   constructor(entries = []) {
     this.#entries = structuredClone(entries);
-    for (const entry of this.#entries) this.#index(entry);
-  }
-
-  /** @param {Entry} entry */
-  #index(entry) {
-    this.#latest.set(`${entry.type}:${entry.structuralIdentity}`, entry);
   }
 
   /** @param {Entry} entry */
   append(entry) {
     const frozen = structuredClone({
       ...entry,
-      sequence: this.#entries.length + 1,
+      sequence: (this.#entries.at(-1)?.sequence ?? this.#entries.length) + 1,
       recordedAt: new Date().toISOString(),
     });
     this.#entries.push(frozen);
-    this.#index(frozen);
     return structuredClone(frozen);
   }
 
   /** @param {string} type @param {string} structuralIdentity */
   find(type, structuralIdentity) {
-    const found = this.#latest.get(`${type}:${structuralIdentity}`);
+    const found = this.#entries.findLast(entry =>
+      entry.type === type && entry.structuralIdentity === structuralIdentity);
     return found ? structuredClone(found) : null;
   }
 
   snapshot() {
     return structuredClone(this.#entries);
   }
+}
+
+/** @returns {never} */
+function invalidHistory() {
+  throw new RuntimeError("R003_JOURNAL", "Journal events must follow the workflow's provider sites in order.");
+}
+
+/** @param {Journal} journal @param {string} executionId @param {Step[]} steps */
+export async function readHistory(journal, executionId, steps) {
+  const events = await journal.snapshot();
+  if (!Array.isArray(events)) invalidHistory();
+  const entries = events.filter(entry => {
+    if (typeof entry?.structuralIdentity !== "string") invalidHistory();
+    // Execution IDs may include slashes, and labels may contain further site markers.
+    const owner = /^(.+?)\/[A-Za-z_][A-Za-z0-9_-]*\/(?:action|observe):/s.exec(entry.structuralIdentity);
+    if (!owner) invalidHistory();
+    return owner[1] === executionId;
+  });
+  const ordered = steps.filter(step => step.kind !== "validate");
+  /** @type {Map<string, Site>} */
+  const sites = new Map();
+  let index = 0;
+  let sequence = 0;
+  for (const entry of entries) {
+    if (entry.sequence !== undefined) {
+      if (!Number.isSafeInteger(entry.sequence) || entry.sequence <= sequence) invalidHistory();
+      sequence = entry.sequence;
+    }
+    const step = ordered[index];
+    const key = entry.structuralIdentity;
+    if (!step || key !== `${executionId}/${step.structuralSite}`) invalidHistory();
+    const site = sites.get(key);
+    const action = step.kind === "action";
+    if (!site) {
+      if (entry.type !== (action ? "ActionPlanned" : "ObservationPlanned")) invalidHistory();
+      sites.set(key, { plan: entry });
+      continue;
+    }
+    if (entry.operation !== site.plan.operation
+        || (action && !isDeepStrictEqual(entry.providerIdentity, site.plan.providerIdentity))) invalidHistory();
+    if (action && entry.type === "ActionFailed") continue;
+    if (entry.type !== (action ? "ActionCompleted" : "ObservationCommitted")) invalidHistory();
+    site.completion = entry;
+    index++;
+  }
+  return { entries, sites, complete: index === ordered.length };
 }

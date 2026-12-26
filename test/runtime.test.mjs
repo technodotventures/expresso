@@ -466,3 +466,89 @@ test("preserves ordinary execution IDs and rejects ambiguous structural prefixes
   request.executionId = "tenant/Flow/action:another";
   await assert.rejects(execute(request), { code: "R002_EXECUTION_ID" });
 });
+
+test("awaits durable plans, commits and snapshots across journal failures", async () => {
+  const { request, synthetic } = await refundRequest();
+  const storage = request.journal;
+  let fail = "ObservationPlanned";
+  let observations = 0;
+  const propose = request.providers["ai.propose_refund"];
+  request.providers["ai.propose_refund"] = (values, context) => {
+    observations++;
+    assert.equal(storage.snapshot().at(-1)?.type, "ObservationPlanned");
+    return propose(values, context);
+  };
+  const journal = {
+    snapshot: async () => storage.snapshot(),
+    /** @param {import("../src/runtime/journal.mjs").Entry} event */
+    async append(event) {
+      await Bun.sleep(1);
+      if (event.type === fail) throw new Error("storage offline");
+      storage.append(event);
+    },
+  };
+  const attempt = () => execute({ ...request, journal });
+  await assert.rejects(attempt(), /storage offline/);
+  assert.equal(observations, 0);
+  fail = "ActionPlanned";
+  await assert.rejects(attempt(), /storage offline/);
+  assert.equal(synthetic.inspect().dispatches, 0);
+  fail = "ActionCompleted";
+  await assert.rejects(attempt(), OutcomeUnknownError);
+  await assert.rejects(attempt(), /storage offline/);
+  assert.equal(storage.snapshot().at(-1)?.type, "ActionPlanned");
+  fail = "";
+  const result = await attempt();
+  assert.equal(observations, 1);
+  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.deepEqual(result.journal, storage.snapshot());
+  assert.equal(result.journal.at(-1)?.recovered, true);
+});
+
+test("rejects renamed or removed sites and out-of-order histories before dispatch", async () => {
+  const { request, synthetic } = await pendingRefund();
+  const events = request.journal.snapshot();
+  for (const entries of [[...events, events[2]], events.toReversed(), events.slice(2)]) {
+    await assert.rejects(execute({ ...request, journal: new MemoryJournal(entries) }),
+      { code: "R003_JOURNAL" });
+  }
+  const step = request.ir.steps.at(-1);
+  assert.ok(step?.kind === "action");
+  step.label = "renamed";
+  step.structuralSite = `${request.ir.workflow.name}/action:renamed`;
+  await assert.rejects(execute(request), { code: "R003_JOURNAL" });
+  request.ir.steps.pop();
+  await assert.rejects(execute(request), { code: "R003_JOURNAL" });
+  assert.equal(synthetic.inspect().dispatches, 1);
+});
+
+test("isolates replay and results when execution IDs share a prefix", async () => {
+  const { request, synthetic } = await pendingRefund();
+  const other = { ...request, executionId: "refund-test/child", input: { ...input, case_id: "other" } };
+  await Promise.all([execute(request), execute(other)]);
+  for (const run of [request, other]) {
+    const result = await execute(run);
+    assert.equal(result.journal.length, 4);
+    assert.ok(result.journal.every(event =>
+      event.structuralIdentity.startsWith(`${run.executionId}/${run.ir.workflow.name}/`)));
+  }
+  assert.equal(request.journal.snapshot().length, 8);
+  assert.equal(synthetic.inspect().dispatches, 2);
+});
+
+test("retries a failed action only after its lookup confirms absence", async () => {
+  const { request } = await refundRequest();
+  let attempts = 0;
+  const events = request.journal;
+  request.providers["payments.refund"] = () => {
+    if (++attempts < 3) throw new Error("unavailable");
+    return { status: "ok" };
+  };
+  await assert.rejects(execute(request), /unavailable/);
+  await assert.rejects(execute(request), /unavailable/);
+  await execute(request);
+  await execute(request);
+  assert.equal(attempts, 3);
+  assert.deepEqual(events.snapshot().map(event => event.type), ["ObservationPlanned",
+    "ObservationCommitted", "ActionPlanned", "ActionFailed", "ActionFailed", "ActionCompleted"]);
+});
