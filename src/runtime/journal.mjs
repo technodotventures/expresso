@@ -35,16 +35,17 @@ export class MemoryJournal {
     }
   }
 
-  /** @param {Entry} entry */
-  append(entry) {
+  /** @param {Entry} entry @param {number} [expectedLength] */
+  append(entry, expectedLength) {
     if (this.#sequence === Number.MAX_SAFE_INTEGER) invalidHistory();
-    const frozen = snapshot({
-      ...entry,
+    const frozen = {
+      ...snapshot(entry, "R003_JOURNAL", "Journal entries must be serializable."),
       sequence: this.#sequence + 1,
       recordedAt: new Date().toISOString(),
-    }, "R003_JOURNAL", "Journal entries must be serializable.");
+    };
     const id = owner(frozen);
     const entries = this.#executions.get(id);
+    if (expectedLength !== undefined && (entries?.length ?? 0) !== expectedLength) invalidHistory();
     if (entries) entries.push(frozen);
     else this.#executions.set(id, [frozen]);
     this.#entries.push(frozen);
@@ -59,10 +60,45 @@ export class MemoryJournal {
   }
 }
 
-/** @param {Journal} journal @param {Entry} entry */
-export function appendEvent(journal, entry) {
-  // Storage adapters may redact or annotate the object they receive.
-  return journal.append(structuredClone(entry));
+/** @param {Journal} storage @param {string} executionId */
+export async function openJournal(storage, executionId) {
+  async function read() {
+    const events = snapshot(await storage.snapshot(executionId), "R003_JOURNAL",
+      "Expected a dense array of serializable journal entries.");
+    if (!Array.isArray(events)) invalidHistory();
+    return events.filter(entry => owner(entry) === executionId);
+  }
+
+  const entries = await read();
+  let sequence = entries.findLast(entry => entry.sequence !== undefined)?.sequence ?? 0;
+
+  /** @param {Entry} entry */
+  async function append(entry) {
+    // The built-in journal stores detached copies synchronously. A host adapter
+    // can acknowledge a partial write, so verify its persisted prefix as well.
+    if (storage instanceof MemoryJournal && storage.append === MemoryJournal.prototype.append
+        && storage.snapshot === MemoryJournal.prototype.snapshot) {
+      const stored = storage.append(entry, entries.length);
+      entries.push(stored);
+      sequence = stored.sequence;
+      return;
+    }
+    await storage.append(structuredClone(entry));
+    const persisted = await read();
+    const last = persisted.pop();
+    if (!last || !isDeepStrictEqual(persisted, entries)) invalidHistory();
+    const { sequence: next, recordedAt: _recordedAt, ...payload } = last;
+    if (!isDeepStrictEqual(payload, entry)) {
+      throw new RuntimeError("R003_JOURNAL", `Journal did not preserve '${entry.type}'.`);
+    }
+    if (next !== undefined) {
+      if (!Number.isSafeInteger(next) || next <= sequence) invalidHistory();
+      sequence = next;
+    }
+    entries.push(last);
+  }
+
+  return { entries, append, snapshot: read };
 }
 
 /** @param {IR} ir @param {Values} input @param {Catalog} catalog */
@@ -105,12 +141,8 @@ function owner(entry) {
   return match[1];
 }
 
-/** @param {Journal} journal @param {string} executionId @param {Step[]} steps */
-export async function readHistory(journal, executionId, steps) {
-  const events = await journal.snapshot(executionId);
-  if (!Array.isArray(events)) invalidHistory();
-  const selected = events.filter(entry => owner(entry) === executionId);
-  const entries = snapshot(selected, "R003_JOURNAL", "Journal entries must be serializable.");
+/** @param {Entry[]} entries @param {string} executionId @param {Step[]} steps */
+export function readHistory(entries, executionId, steps) {
   const ordered = steps.filter(step => step.kind !== "validate");
   /** @type {Map<string, Site>} */
   const sites = new Map();

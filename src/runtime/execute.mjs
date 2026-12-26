@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { isNonempty } from "../language/grammar.mjs";
 import { verifyIR } from "../verifier/ir-verifier.mjs";
-import { appendEvent, checkExecution, executionHash, readHistory } from "./journal.mjs";
+import { checkExecution, executionHash, openJournal, readHistory } from "./journal.mjs";
 import { evaluate, evaluateRecord, validateInput } from "./expressions.mjs";
 import { RuntimeError, snapshot } from "./errors.mjs";
 import { executeAction } from "./actions.mjs";
@@ -52,10 +52,11 @@ export async function execute(request) {
     const environment = Object.create(null);
     environment.input = input;
     const providers = { ...request.providers };
-    const initial = await readHistory(journal, executionId, ir.steps);
+    const log = await openJournal(journal, executionId);
+    const initial = readHistory(log.entries, executionId, ir.steps);
     const { sites, unplanned } = initial;
     const hash = executionHash(ir, input, catalog);
-    const run = { executionId, journal, catalog, providers, environment, sites, unplanned, hash };
+    const run = { executionId, journal: log, catalog, providers, environment, sites, unplanned, hash };
     for (const step of ir.steps) {
       switch (step.kind) {
         case "observe":
@@ -76,7 +77,7 @@ export async function execute(request) {
       }
     }
 
-    const history = initial.complete ? initial : await readHistory(journal, executionId, ir.steps);
+    const history = initial.complete ? initial : readHistory(log.entries, executionId, ir.steps);
     checkExecution(history.sites, hash);
     if (!history.complete) {
       throw new RuntimeError("R003_JOURNAL", "Journal is missing committed events.");
@@ -114,11 +115,11 @@ async function observe(step, { catalog, providers, environment, executionId, jou
 
   const handler = providerHandler(providers, operation);
   if (!planned) {
-    await appendEvent(journal, { type: "ObservationPlanned", structuralIdentity, operation, input, recovery,
+    await journal.append({ type: "ObservationPlanned", structuralIdentity, operation, input, recovery,
       executionHash: hash });
   }
   const result = await handler(structuredClone(frozenInput), { executionId, structuralIdentity });
   const output = providerOutput(result, operation);
-  await appendEvent(journal, { type: "ObservationCommitted", structuralIdentity, operation, output });
+  await journal.append({ type: "ObservationCommitted", structuralIdentity, operation, output });
   return output;
 }
