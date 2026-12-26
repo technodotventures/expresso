@@ -17,6 +17,8 @@ jobs:
       - run: bun run verify:release-ref
       - run: bun ci --ignore-scripts
       - run: bun run verify
+        env:
+          EXPRESSO_RELEASE_TARBALL: ${{ runner.temp }}/expresso.tgz
       - name: Package agent authoring plugin
         run: >-
           git archive --format=zip
@@ -32,4 +34,6 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
-      - run: bunx npm@12.2.3 publish --access public --tag latest
+      - run: >-
+          bunx npm@12.2.3 publish "$RUNNER_TEMP/expresso.tgz"
+          --provenance --access public --tag latest

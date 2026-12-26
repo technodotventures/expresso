@@ -18,8 +18,8 @@ policy, or a real provider adapter.
 The package, plugin manifests and generated checker must have matching
 versions. `bun run verify` checks their versions and the marketplace paths.
 The current checkout requires Bun. Use a new version and tag for publication.
-The release workflow uses the npm CLI only for trusted publication with
-provenance.
+The release workflow publishes the exact Bun tarball installed by the smoke
+test. It uses the npm CLI only for trusted publication with provenance.
 
 ## 1. Confirm owner-controlled setup
 

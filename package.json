@@ -19,6 +19,10 @@
     "experiments/",
     "test/",
     "docs/spec/",
+    "docs/architecture/",
+    "docs/adr/",
+    "docs/project/public-release.md",
+    "VISION.md",
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
@@ -38,8 +42,8 @@
     "test:plugin": "bun test ./scripts/plugin.test.mjs",
     "verify:release-ref": "bun scripts/verify-release-ref.mjs",
     "verify": "bun run typecheck && bun run lint && bun test && bun run check && bun run demo && bun run experiment && bun run check:plugin && bun run test:package",
-    "lint": "oxlint --deny-warnings --type-aware --import-plugin --node-plugin --promise-plugin -D suspicious -D typescript/no-deprecated src test scripts plugins",
-    "typecheck": "tsc --noEmit"
+    "lint": "bun run --bun oxlint --deny-warnings --type-aware --import-plugin --node-plugin --promise-plugin -D suspicious -D typescript/no-deprecated src test scripts plugins",
+    "typecheck": "bun run --bun tsc --noEmit"
   },
   "engines": {
     "bun": ">=1.5.0"

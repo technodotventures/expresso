@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { constants, copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { $ } from "bun";
@@ -26,6 +26,7 @@ try {
     assert.ok(await Bun.file(resolve(installed, path)).exists(), path);
   }
   const files = await new Bun.Archive(Bun.file(tarball)).files();
+  assert.ok(files.has("package/src/cli.mjs"));
   for (const path of files.keys()) {
     assert.doesNotMatch(path, /^package\/(?:\.github|scripts|node_modules)\//);
   }
@@ -39,7 +40,8 @@ try {
   const catalog = await Bun.file(resolve(project, "expresso/providers.json")).json();
   assert.equal(catalog.catalogVersion, "1");
 
-  await $`${bun} test ./test`.cwd(installed).quiet();
+  const tests = await $`${bun} test ./test`.cwd(installed).quiet();
+  assert.match(Bun.stripANSI(tests.stderr.toString()), /[1-9]\d* pass/);
 
   const probe = `
     import { execute, parse, verifyIR } from "${pkg.name}";
@@ -51,6 +53,8 @@ try {
         || !verifyIR(ir, catalog).executable) throw new Error("Invalid package exports or IR");
   `;
   await $`${bun} -e ${probe}`.cwd(project).quiet();
+  const releaseTarball = Bun.env.EXPRESSO_RELEASE_TARBALL;
+  if (releaseTarball) await copyFile(tarball, releaseTarball, constants.COPYFILE_EXCL);
   console.log(`Package smoke test passed for ${pkg.name}@${pkg.version}.`);
 } finally {
   await rm(project, { recursive: true, force: true });
