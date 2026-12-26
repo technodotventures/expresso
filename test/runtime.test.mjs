@@ -174,3 +174,30 @@ test("rejects negative zero before JSON persistence can change a provider identi
   assert.equal(synthetic.inspect().providerDispatches.refunds, 0);
   assert.deepEqual(request.journal.snapshot(), []);
 });
+
+test("reserves a journal ID during host accessors and releases it on failed setup", async () => {
+  for (const property of ["runtimeGrants", "ir", "catalog", "input", "providers"]) {
+    const { request, synthetic } = await refundRequest();
+    /** @type {Promise<void>[]} */
+    const overlaps = [];
+    const host = Object.defineProperty({ ...request }, property, {
+      get() {
+        overlaps.push(assert.rejects(execute(request), { code: "R005_IN_PROGRESS" }));
+        return Reflect.get(request, property);
+      },
+    });
+    await assert.rejects(execute(host), OutcomeUnknownError);
+    await Promise.all(overlaps);
+    assert.equal(overlaps.length, 1);
+    assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
+    await execute(request);
+    assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
+  }
+  const { request } = await refundRequest();
+  const broken = Object.defineProperty({ ...request }, "providers", {
+    get() { throw new Error("handler setup failed"); },
+  });
+  await assert.rejects(execute(broken), /handler setup failed/);
+  await assert.rejects(execute(request), OutcomeUnknownError);
+  assert.equal((await execute(request)).status, "completed");
+});

@@ -17,38 +17,41 @@ const running = new WeakMap();
 
 /** @param {Host & { ir: IR, input: unknown, runtimeGrants?: string[] }} request */
 export async function execute(request) {
-  const { executionId, journal, runtimeGrants } = request;
-  // Verify the same snapshot that will run after asynchronous provider calls.
-  const { ir, catalog } = snapshot({ ir: request.ir, catalog: request.catalog },
-    "R001_IR_REJECTED", "Workflow IR and catalog must contain only serializable data.");
-  const verification = verifyIR(ir, catalog, { runtimeGrants, requireRuntimeGrants: true });
-  if (!verification.executable) {
-    throw new RuntimeError("R001_IR_REJECTED", "Runtime verification rejected the workflow IR.",
-      verification.diagnostics);
-  }
+  const { executionId, journal } = request;
   if (!isNonempty(executionId) || /\/(?:observe|action):/.test(executionId)) {
     throw new RuntimeError("R002_EXECUTION_ID",
       "Supply a nonempty executionId without the reserved /observe: or /action: site markers.");
   }
-  if (!journal || typeof journal.append !== "function"
-      || typeof journal.snapshot !== "function") {
+  if (!journal || (typeof journal !== "object" && typeof journal !== "function")) {
     throw new RuntimeError("R003_JOURNAL", "A journal is required.");
   }
 
+  // Reserve the ID before host accessors can re-enter execute on the same journal.
   const active = running.get(journal) ?? new Set();
   if (active.has(executionId)) {
     throw new RuntimeError("R005_IN_PROGRESS", "Execution is already running on this journal.");
   }
-  const input = request.input === undefined ? {} :
-    snapshot(request.input, "R004_INPUT", "Workflow input must contain only serializable data.");
-  validateInput(ir.workflow.input, input);
-  /** @type {Values} */
-  const environment = Object.create(null);
-  environment.input = input;
-  const providers = { ...request.providers };
   running.set(journal, active);
   active.add(executionId);
   try {
+    if (typeof journal.append !== "function" || typeof journal.snapshot !== "function") {
+      throw new RuntimeError("R003_JOURNAL", "A journal must implement append and snapshot.");
+    }
+    // Verify the same snapshot that will run after asynchronous provider calls.
+    const { ir, catalog } = snapshot({ ir: request.ir, catalog: request.catalog },
+      "R001_IR_REJECTED", "Workflow IR and catalog must contain only serializable data.");
+    const verification = verifyIR(ir, catalog, { runtimeGrants: request.runtimeGrants, requireRuntimeGrants: true });
+    if (!verification.executable) {
+      throw new RuntimeError("R001_IR_REJECTED", "Runtime verification rejected the workflow IR.",
+        verification.diagnostics);
+    }
+    const { input: supplied = {} } = request;
+    const input = snapshot(supplied, "R004_INPUT", "Workflow input must contain only serializable data.");
+    validateInput(ir.workflow.input, input);
+    /** @type {Values} */
+    const environment = Object.create(null);
+    environment.input = input;
+    const providers = { ...request.providers };
     const initial = await readHistory(journal, executionId, ir.steps);
     const { sites, unplanned } = initial;
     const hash = executionHash(ir, input, catalog);
