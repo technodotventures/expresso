@@ -1,5 +1,5 @@
 import {
-  comparisons, fieldTypes, isIdentifier, isNonempty, isPath, isRecord, maxRecordDepth,
+  comparisons, fieldTypes, isIdentifier, isInteger, isNonempty, isPath, isRecord, maxRecordDepth,
 } from "./grammar.mjs";
 
 /** @param {unknown} grants @returns {grants is string[]} */
@@ -20,7 +20,7 @@ export function validExpression(node, depth = 0, primary = false) {
   switch (node.type) {
     case "Literal":
       return typeof node.value === "string" || typeof node.value === "boolean"
-        || Number.isSafeInteger(node.value);
+        || isInteger(node.value);
     case "Reference":
       return Array.isArray(node.path) && node.path.length > 0 && [...node.path].every(isIdentifier)
         && node.path[0] !== "true" && node.path[0] !== "false";

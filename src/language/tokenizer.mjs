@@ -1,10 +1,11 @@
-import { comparisons } from "./grammar.mjs";
+import { comparisons, isInteger } from "./grammar.mjs";
 import { diagnostic } from "../core/diagnostics.mjs";
 
 /** @import { Location, Token } from "./model.d.ts" */
 const escapes = new Map(Object.entries({ n: "\n", r: "\r", t: "\t", '"': '"', "\\": "\\" }));
-const SINGLE = new Set(["{", "}", "(", ")", ":", ",", "."]);
-const OPERATOR_START = new Set(["=", "!", "<", ">"]);
+const lineBreaks = new Set(["\n", "\r", "\u2028", "\u2029"]);
+const punctuation = new Set(["{", "}", "(", ")", ":", ",", "."]);
+const operatorStarts = new Set(["=", "!", "<", ">"]);
 
 /** @param {string} source */
 export function tokenize(source) {
@@ -17,7 +18,7 @@ export function tokenize(source) {
 
   function advance() {
     const char = source.charAt(offset++);
-    if (char === "\n" || char === "\r") {
+    if (lineBreaks.has(char)) {
       if (char !== "\n" || source.charAt(offset - 2) !== "\r") line += 1;
       column = 1;
     } else {
@@ -40,7 +41,7 @@ export function tokenize(source) {
     }
 
     if (char === "#" || (char === "/" && source.charAt(offset + 1) === "/")) {
-      while (offset < source.length && source.charAt(offset) !== "\n" && source.charAt(offset) !== "\r") advance();
+      while (offset < source.length && !lineBreaks.has(source.charAt(offset))) advance();
       continue;
     }
 
@@ -88,7 +89,7 @@ export function tokenize(source) {
       while (offset < source.length && /[0-9]/.test(source.charAt(offset))) {
         value += advance();
       }
-      if (!Number.isSafeInteger(Number(value))) {
+      if (!isInteger(Number(value))) {
         diagnostics.push(diagnostic({
           code: "P005", message: "Integer exceeds the safe range.", location: start,
           repair: "Use a safe integer or quote an identifier as a string.",
@@ -109,12 +110,12 @@ export function tokenize(source) {
       continue;
     }
 
-    if (SINGLE.has(char)) {
+    if (punctuation.has(char)) {
       add("punctuation", advance(), start);
       continue;
     }
 
-    if (OPERATOR_START.has(char)) {
+    if (operatorStarts.has(char)) {
       let value = advance();
       if (source.charAt(offset) === "=") value += advance();
       if (value !== "=" && !comparisons.has(value)) {

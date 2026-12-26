@@ -57,7 +57,7 @@ test("preserves record keys and reports deeply nested input without overflowing"
 });
 
 test("comments and source locations handle all common line endings", () => {
-  for (const newline of ["\n", "\r", "\r\n"]) {
+  for (const newline of ["\n", "\r", "\r\n", "\u2028", "\u2029"]) {
     const result = parse(`# comment${newline}workflow W {${newline}invalid }`);
     assert.equal(result.diagnostics[0]?.location?.line, 3);
     assert.equal(result.diagnostics[0]?.location?.column, 1);

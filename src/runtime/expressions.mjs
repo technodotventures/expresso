@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { isRecord, maxRecordDepth } from "../language/grammar.mjs";
+import { isInteger, isRecord, maxRecordDepth } from "../language/grammar.mjs";
 import { RuntimeError } from "./errors.mjs";
 
 /** @import { Expression, RecordExpression, Schema } from "../language/model.d.ts" */
@@ -19,7 +19,7 @@ export function canonicalJson(data, omitLocations = false) {
 
 /** @param {unknown} value @param {number} [depth] @param {WeakMap<object, number>} [checked] @returns {boolean} */
 export function isValue(value, depth = 0, checked = new WeakMap()) {
-  if (typeof value === "string" || typeof value === "boolean" || Number.isSafeInteger(value)) return true;
+  if (typeof value === "string" || typeof value === "boolean" || isInteger(value)) return true;
   if (depth >= maxRecordDepth || !isRecord(value)) return false;
   // Shared records can appear under multiple fields at different depths.
   if ((checked.get(value) ?? -1) >= depth) return true;
@@ -35,7 +35,7 @@ export function validateInput(schema, input) {
   }
   for (const [name, { type }] of Object.entries(schema.fields)) {
     const value = input[name];
-    const valid = type === "any" || (type === "integer" ? Number.isSafeInteger(value)
+    const valid = type === "any" || (type === "integer" ? isInteger(value)
       : typeof value === (type === "secret" ? "string" : type));
     if (!Object.hasOwn(input, name) || !valid) {
       throw new RuntimeError("R004_INPUT", `Expected input.${name} of type ${type}.`);

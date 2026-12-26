@@ -38,8 +38,9 @@ The verifier checks references into declared input and closed records returned
 by validation. It rejects ordering operands with incompatible known types and
 requirements that cannot produce a boolean. Observed values and `any` fields
 are checked at runtime. The runtime requires the exact
-declared field set before dispatch. Integers must be safe, and `secret` is a
-string whose storage and redaction remain the host's responsibility. `any`
+declared field set before dispatch. Integers must be safe and survive JSON round trips.
+Use `0` for zero. The runtime rejects negative zero in host-supplied values
+and IR because it changes during JSON serialization. A `secret` is a string whose storage and redaction remain the host's responsibility. `any`
 accepts any supported value. Ordering compares two integers or two strings.
 Records compare by value and expose only their own fields.
 

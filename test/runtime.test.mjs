@@ -162,3 +162,15 @@ test("a missing later handler blocks the first effect without blocking recovery"
   assert.equal(replay.status, "completed");
   assert.deepEqual(synthetic.inspect().providerDispatches, { refunds: 1, confirmations: 1, tickets: 1 });
 });
+
+test("rejects negative zero before JSON persistence can change a provider identity", async () => {
+  const { request, synthetic } = await refundRequest();
+  await assert.rejects(execute({ ...request, input: { ...input, remaining_paid: -0 } }),
+    { code: "R004_INPUT" });
+  const action = request.ir.steps.find(step => step.kind === "action");
+  assert.ok(action);
+  action.providerIdentity = { type: "Literal", value: -0 };
+  await assert.rejects(execute(request), { code: "R001_IR_REJECTED" });
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 0);
+  assert.deepEqual(request.journal.snapshot(), []);
+});

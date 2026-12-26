@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { isNonempty, isRecord } from "../language/grammar.mjs";
+import { isInteger, isNonempty, isRecord } from "../language/grammar.mjs";
 import { canonicalJson, isValue } from "./expressions.mjs";
 import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
 
@@ -72,7 +72,7 @@ export function createSyntheticProviders({
   const providers = {
     "ai.propose_refund": () => structuredClone(proposal),
     "payments.refund": action("refunds", ({ amount }, refund_id) => {
-      if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount <= 0) {
+      if (!isInteger(amount) || amount <= 0) {
         throw new RuntimeError("R303_PROVIDER_INPUT", "Expected a positive integer refund amount.");
       }
       return { refund_id, status: "succeeded", amount };
