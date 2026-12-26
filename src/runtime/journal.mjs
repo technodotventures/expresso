@@ -1,4 +1,5 @@
-import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual, types } from "node:util";
+import { isDataArray } from "../core/data.mjs";
 import { isNonempty } from "../language/grammar.mjs";
 import { RuntimeError, snapshot } from "./errors.mjs";
 import { canonicalJson, isValue } from "./expressions.mjs";
@@ -15,6 +16,18 @@ import { canonicalJson, isValue } from "./expressions.mjs";
  * @typedef {{ plan: Entry, last: Entry }} Site
  */
 
+/** @param {Entry} entry */
+function copyEntry(entry) {
+  return snapshot(entry, "R003_JOURNAL", "Journal entries must be serializable.");
+}
+
+/** @param {Entry[]} entries */
+function copyEntries(entries) {
+  // The same per-event limits must apply to append, readback and restore.
+  if (!isDataArray(entries)) invalidHistory();
+  return entries.map(copyEntry);
+}
+
 export class MemoryJournal {
   /** @type {Entry[]} */
   #entries;
@@ -24,8 +37,7 @@ export class MemoryJournal {
 
   /** @param {Entry[]} entries */
   constructor(entries = []) {
-    if (!Array.isArray(entries)) invalidHistory();
-    this.#entries = snapshot(entries, "R003_JOURNAL", "Journal entries must be serializable.");
+    this.#entries = copyEntries(entries);
     this.#executions = Map.groupBy(this.#entries, owner);
     // A restore may concatenate per-execution snapshots in any order.
     for (const entry of this.#entries) {
@@ -39,7 +51,7 @@ export class MemoryJournal {
   append(entry, expectedLength) {
     if (this.#sequence === Number.MAX_SAFE_INTEGER) invalidHistory();
     const frozen = {
-      ...snapshot(entry, "R003_JOURNAL", "Journal entries must be serializable."),
+      ...copyEntry(entry),
       sequence: this.#sequence + 1,
       recordedAt: new Date().toISOString(),
     };
@@ -63,9 +75,8 @@ export class MemoryJournal {
 /** @param {Journal} storage @param {string} executionId */
 export async function openJournal(storage, executionId) {
   async function read() {
-    const events = snapshot(await storage.snapshot(executionId), "R003_JOURNAL",
-      "Expected a dense array of serializable journal entries.");
-    if (!Array.isArray(events)) invalidHistory();
+    const result = storage.snapshot(executionId);
+    const events = copyEntries(types.isPromise(result) ? await result : result);
     return events.filter(entry => owner(entry) === executionId);
   }
 
@@ -83,7 +94,7 @@ export async function openJournal(storage, executionId) {
       sequence = stored.sequence;
       return;
     }
-    await storage.append(structuredClone(entry));
+    await storage.append(copyEntry(entry));
     const persisted = await read();
     const last = persisted.pop();
     if (!last || !isDeepStrictEqual(persisted, entries)) invalidHistory();

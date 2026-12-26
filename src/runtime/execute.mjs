@@ -38,8 +38,8 @@ export async function execute(request) {
       throw new RuntimeError("R003_JOURNAL", "A journal must implement append and snapshot.");
     }
     // Verify the same snapshot that will run after asynchronous provider calls.
-    const { ir, catalog } = snapshot({ ir: request.ir, catalog: request.catalog },
-      "R001_IR_REJECTED", "Workflow IR and catalog must contain only serializable data.");
+    const ir = snapshot(request.ir, "R001_IR_REJECTED", "Workflow IR must contain only serializable data.");
+    const catalog = snapshot(request.catalog, "R001_IR_REJECTED", "Catalog must contain only serializable data.");
     const verification = verifyIR(ir, catalog, { runtimeGrants: request.runtimeGrants, requireRuntimeGrants: true });
     if (!verification.executable) {
       throw new RuntimeError("R001_IR_REJECTED", "Runtime verification rejected the workflow IR.",

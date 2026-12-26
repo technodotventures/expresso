@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { isRecord } from "../core/data.mjs";
+import { isJsonData, isRecord } from "../core/data.mjs";
 import { isInteger, isNonempty } from "../language/grammar.mjs";
 import { canonicalJson, isValue } from "./expressions.mjs";
 import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
@@ -10,7 +10,7 @@ import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
 
 /** @param {unknown} identity */
 function identityKey(identity) {
-  if (!isValue(identity) || (typeof identity === "string" && !isNonempty(identity))
+  if (!isJsonData(identity) || !isValue(identity) || (typeof identity === "string" && !isNonempty(identity))
       || (isRecord(identity) && Object.keys(identity).length === 0)) {
     throw new RuntimeError("R303_PROVIDER_INPUT", "Expected a nonempty provider identity.");
   }

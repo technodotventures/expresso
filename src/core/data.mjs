@@ -2,9 +2,25 @@ import { types } from "node:util";
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 export function isRecord(value) {
-  if (value === null || typeof value !== "object" || types.isProxy(value)) return false;
+  if (value === null || typeof value !== "object" || types.isProxy(value) || Array.isArray(value)) return false;
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
+}
+
+/** @param {unknown[]} value */
+function arrayKeys(value) {
+  if (Object.getPrototypeOf(value) !== Array.prototype) return null;
+  const keys = Reflect.ownKeys(value);
+  return keys.pop() === "length" && keys.length === value.length ? keys : null;
+}
+
+/** @param {unknown} value @returns {value is unknown[]} */
+export function isDataArray(value) {
+  if (types.isProxy(value) || !Array.isArray(value)) return false;
+  return arrayKeys(value)?.every(key => {
+    const field = Object.getOwnPropertyDescriptor(value, key);
+    return field?.enumerable && "value" in field;
+  }) ?? false;
 }
 
 // IR records also contain field maps, comparisons and source locations.
@@ -32,10 +48,7 @@ export function isJsonData(value) {
         || (typeof item === "number" && Number.isFinite(item) && !Object.is(item, -0))) {
       return { height: 0, size: 1, characters: typeof item === "string" ? item.length : 0 };
     }
-    if (depth >= maxDataDepth || types.isProxy(item)) return null;
-    if (Array.isArray(item)) {
-      if (Object.getPrototypeOf(item) !== Array.prototype) return null;
-    } else if (!isRecord(item)) return null;
+    if (depth >= maxDataDepth || types.isProxy(item) || (!Array.isArray(item) && !isRecord(item))) return null;
     const known = seen.get(item);
     if (known === null) return null;
     if (known) {
@@ -45,8 +58,8 @@ export function isJsonData(value) {
       return depth + known.height <= maxDataDepth ? known : null;
     }
     seen.set(item, null);
-    const keys = Reflect.ownKeys(item);
-    if (Array.isArray(item) && (keys.pop() !== "length" || keys.length !== item.length)) return null;
+    const keys = Array.isArray(item) ? arrayKeys(item) : Reflect.ownKeys(item);
+    if (!keys) return null;
     const stats = { height: 1, size: 1, characters: 0 };
     for (const key of keys) {
       const field = Object.getOwnPropertyDescriptor(item, key);

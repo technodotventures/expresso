@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { execute, OutcomeUnknownError, RuntimeError } from "../src/index.mjs";
+import { execute, MemoryJournal, OutcomeUnknownError, RuntimeError } from "../src/index.mjs";
 import { customerRequest, refundRequest } from "./runtime-fixtures.mjs";
 
 /** @import { Entry } from "../src/runtime/journal.mjs" */
 
 test("a faulty write cannot authorize the next observation or effect", async () => {
   const baseline = await execute((await customerRequest(false)).request);
-  for (const mode of ["missing", "changed", "duplicate", "reordered"]) {
+  for (const mode of ["missing", "changed", "duplicate", "replaced", "reordered"]) {
     for (const [index, expected] of baseline.journal.entries()) {
+      if (mode === "reordered" && index === 0) continue;
       const { request, synthetic } = await customerRequest(false);
       /** @type {Entry[]} */
       const saved = [];
@@ -24,7 +25,8 @@ test("a faulty write cannot authorize the next observation or effect", async () 
           if (mode === "changed") event.operation = "wrong";
           if (mode === "duplicate") saved.push(event);
           saved.push(event);
-          if (mode === "reordered") saved[0] = { ...event, structuralIdentity: "wrong/Flow/observe:a" };
+          if (mode === "replaced") saved[0] = { ...event, structuralIdentity: "wrong/Flow/observe:a" };
+          if (mode === "reordered") saved.reverse();
         },
       };
       let observations = 0;
@@ -65,12 +67,37 @@ test("rejects malformed snapshots before filtering events by execution ID", asyn
   let reads = 0;
   let writes = 0;
   const event = { type: "ObservationPlanned", get structuralIdentity() { reads++; return "other/F/observe:b"; } };
-  for (const data of [Array(3), [event]]) {
+  const dynamic = Object.defineProperty([event], "0", { get() { reads++; return event; } });
+  const revoked = Proxy.revocable([event], {});
+  revoked.revoke();
+  for (const data of [Array(3), [event], dynamic, revoked.proxy]) {
+    assert.throws(() => new MemoryJournal(data), { code: "R003_JOURNAL" });
     const journal = { snapshot: () => data, append() { writes++; } };
     await assert.rejects(execute({ ...request, journal }), { code: "R003_JOURNAL" });
   }
   assert.equal(reads, 0);
   assert.equal(writes, 0);
+});
+
+test("individually valid receipts stay replayable when their combined expansion is large", async () => {
+  for (const external of [false, true]) {
+    const { request } = await customerRequest(false);
+    /** @type {object} */
+    let receipt = { id: "ok" };
+    for (let i = 0; i < 17; i++) receipt = { left: receipt, right: receipt };
+    for (const op of ["payments.refund", "messages.send_confirmation", "support.close_ticket"]) {
+      request.providers[op] = () => receipt;
+    }
+    const journal = external ? {
+      snapshot: () => request.journal.snapshot(),
+      append: request.journal.append.bind(request.journal),
+    } : request.journal;
+    const result = await execute({ ...request, journal });
+    const restored = new MemoryJournal(result.journal);
+    for (const store of [journal, restored]) {
+      assert.equal((await execute({ ...request, journal: store, providers: {} })).status, "completed");
+    }
+  }
 });
 
 test("an unexpected concurrent journal append stops the active execution", async () => {
