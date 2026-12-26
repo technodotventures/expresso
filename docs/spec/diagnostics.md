@@ -78,6 +78,7 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 | `R006_EXECUTION_DRIFT` | A plan is missing its execution hash or the workflow, input or provider contract has changed |
 | `R100_VALIDATION_FAILED` | Requirement failed or comparison types differed |
 | `R101_REFERENCE` | Reference does not resolve to an own field |
+| `R102_RECORD_LIMIT` | Constructed record exceeds the nesting or shared data expansion limit |
 | `R200_IDENTITY_DRIFT` | Provider identity differs from frozen plan |
 | `R201_MANUAL_RECOVERY` | Pending action requires an operator |
 | `R202_OBSERVATION_PLAN_DRIFT` | Observation operation, recovery, or input differs from its frozen plan |

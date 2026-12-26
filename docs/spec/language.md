@@ -22,7 +22,10 @@ workflow Name {
 ```
 
 `input` and `grants` may each appear once, in either order before statements.
-Fields and action properties must be unique. Records nest up to 64 levels.
+Workflow files use UTF-8. Fields and action properties must be unique.
+Records nest up to 64 levels, including values combined across steps.
+The [host data limits](../architecture/verifier.md) also apply to records
+constructed from shared input values.
 
 ## Types
 

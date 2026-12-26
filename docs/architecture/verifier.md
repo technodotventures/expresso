@@ -14,8 +14,16 @@ source -> parser -> source verifier -> compiler -> IR
 ```
 
 The library checks the shape of caller-supplied syntax trees before analysis.
-Syntax trees and IR must contain plain JSON data. Hidden fields, getters and
-cycles can change or disappear when serialized, so verification rejects them.
+Syntax trees and IR must contain plain JSON data. Verification rejects hidden
+fields, getters, proxies, sparse arrays and cycles.
+
+Each host data object, including each individual journal event, may nest
+up to 256 containers. This leaves room for the syntax tree around the
+language's 64 record levels. For shared objects, JSON serialization expands
+each repeated reference. The verifier limits the extra copies to 1,000,000
+values and 16,777,216 UTF-16 code units in keys and strings combined.
+Independent subtrees read from JSON do not count as repeated references.
+
 The CLI and experiment runner share the same parser and source checker.
 Source verification provides fast diagnostics and AI repair signals. Runtime
 verification provides the guarantee against malformed, hand-written, stale, or

@@ -13,7 +13,13 @@ All notable changes to Expresso are recorded here.
   guidance in both the CLI and the authoring plugin.
 - Journal implementations can provide asynchronous `snapshot(executionId)`
   and `append(event)` methods. The in-memory journal indexes executions.
-  Calling `snapshot()` returns all entries.
+  Calling `snapshot()` returns all entries. External journals must provide
+  immediate readback of each append with the original event payload intact.
+- Completed replay skips provider setup. Reconciliation accepts only a
+  validated reply before deciding whether another dispatch is safe.
+- Workflow, catalog and experiment files and model command output must use
+  valid UTF-8. The runtime bounds record nesting and repeated expansion of
+  shared objects before serialization.
 - Replay requires an `executionHash` on every plan, a dispatch before direct
   completion or failure, and a durable receipt for every completion. Finish
   in-flight runs on their original runtime before upgrading. Older journals

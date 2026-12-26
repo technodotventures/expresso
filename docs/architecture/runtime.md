@@ -74,7 +74,15 @@ under a new execution ID to work around a mismatch.
 
 The host supplies an ordered `snapshot(executionId)` and an `append(event)`
 that resolves only after durable commit. Both methods may be asynchronous.
+An external journal must make each committed write immediately visible. The
+runtime reads the execution back after each successful append and checks
+that all prior events are unchanged and the new payload matches exactly.
+Storage may add `recordedAt` and a strictly increasing positive integer
+`sequence`. This costs one full execution snapshot per append. A consistent
+readback cannot prove durability or detect an empty or stale initial snapshot.
+
 The in-memory journal indexes each execution and returns detached copies.
+It checks the expected event count on append without rereading the history.
 Calling `snapshot()` without an ID returns all entries. Before calling a
 provider the runtime checks that the recorded sites for this execution match
 the workflow in order. Renaming, removing or reordering a planned site fails
@@ -104,7 +112,9 @@ Before dispatching an action, the runtime checks for handlers for all
 unplanned operations and their lookups. A missing handler for a later step
 can therefore stop execution before the first consequential effect. Replaying
 a completed action or recovering it by lookup does not require its original
-dispatch handler.
+dispatch handler. Each required handler is resolved once per execution.
+Handlers and journal readers return plain data or a Promise. The runtime
+validates synchronous data before it can invoke any `then` accessor.
 
 For a pending action:
 
