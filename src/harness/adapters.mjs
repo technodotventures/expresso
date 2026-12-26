@@ -3,6 +3,9 @@ import { isNonempty, isRecord } from "../language/grammar.mjs";
 
 /** @import { Adapter } from "./run.mjs" */
 
+const maxOutput = 4 * 1024 * 1024;
+const maxErrorPreview = 2048;
+
 /** @param {string} tasksDirectory @returns {Adapter} */
 export function fixtureAdapter(tasksDirectory) {
   return {
@@ -30,15 +33,23 @@ export function commandAdapter(command) {
         stderr: "pipe",
         timeout: 60_000,
         killSignal: "SIGKILL",
-        maxBuffer: 4 * 1024 * 1024,
+        maxBuffer: maxOutput,
       });
       const [code, stdout, stderr] = await Promise.all([
-        child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+        child.exited, new Response(child.stdout).bytes(), new Response(child.stderr).bytes(),
       ]);
-      if (code !== 0) throw new Error(`Model command exited ${code}: ${stderr.trim()}`);
+      if (stdout.length + stderr.length > maxOutput) {
+        throw new Error("Model command exceeded the 4 MiB output limit.");
+      }
+      const decoder = new TextDecoder();
+      if (code !== 0) {
+        const preview = decoder.decode(stderr.subarray(0, maxErrorPreview)).trim();
+        const suffix = stderr.length > maxErrorPreview ? "…" : "";
+        throw new Error(`Model command exited ${code}${preview ? ": " + preview + suffix : ""}`);
+      }
       let response;
       try {
-        response = JSON.parse(stdout);
+        response = JSON.parse(decoder.decode(stdout));
       } catch {
         throw new Error("Model command returned invalid JSON.");
       }

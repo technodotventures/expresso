@@ -98,8 +98,10 @@ It returns:
 
 The harness sends only the task ID, surface, prompt, attempt number, prior
 diagnostics and selected provider facts. Each invocation runs without a shell
-and has a 60-second timeout and a 4 MiB output limit. The loop ends when the source
-verifies or the catalog lacks recovery evidence for a requested action.
+and has a 60-second timeout. Standard output and standard error together may
+contain up to 4 MiB. On a nonzero exit the CLI shows up to the first 2 KiB of
+standard error. The loop ends when the source verifies or the catalog lacks
+recovery evidence for a requested action.
 Guessing a stronger mode cannot resolve a missing provider contract. A model
 can repair an incorrect mode when the catalog has the answer.
 Use a trusted executable with a minimal environment. Adapters must never log
