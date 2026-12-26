@@ -9,14 +9,14 @@ policy, or a real provider adapter.
 
 | Surface | Release | Compatibility |
 | --- | --- | --- |
-| npm package | `@technodotventures/expresso@0.3.x` | Node.js 22 or 24 |
+| npm package | `@technodotventures/expresso@0.3.x` | Bun 1.5+ |
 | Codex plugin | `expresso@0.3.x` | CLI/compiler `0.3.x` |
 | Claude Code plugin | `expresso@0.3.x` | CLI/compiler `0.3.x` |
 | Expresso IR | `1` | runtime verifier `1` |
 | Provider catalog | `1` | compiler and plugin bundle `0.3.x` |
 
 The package version, plugin version, generated plugin manifest, and marketplace
-entry must match. `npm run verify` enforces that relationship.
+entry must match. `bun run verify` enforces that relationship.
 
 ## 1. Confirm owner-controlled setup
 
@@ -40,12 +40,11 @@ Do not invent placeholder legal URLs or email addresses.
 From a clean checkout on the release commit:
 
 ```bash
-npm ci
-npm run verify
+bun ci --ignore-scripts
+bun run verify
 ```
 
-Require green GitHub checks for Node.js 22 and 24 on Linux, Node.js 24 on macOS,
-and Node.js 24 on Windows. Review the packed file list and confirm it contains
+Require green GitHub checks for Bun on Linux, macOS and Windows. Review the packed file list and confirm it contains
 the CLI, compiler, bundled catalog, examples, language specification, test
 suite, README, and license, but not workflows or repository-only release
 scripts.
@@ -68,9 +67,9 @@ GitHub-hosted publication automatically supplies npm provenance.
 After publication, test from a new empty directory:
 
 ```bash
-npx @technodotventures/expresso --version
-npx @technodotventures/expresso init
-npx @technodotventures/expresso check expresso/refund.expresso
+bunx @technodotventures/expresso --version
+bunx @technodotventures/expresso init
+bunx @technodotventures/expresso check expresso/refund.expresso
 ```
 
 Confirm the reported version matches the tag, initialization does not overwrite

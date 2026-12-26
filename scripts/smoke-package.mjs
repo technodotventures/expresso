@@ -1,130 +1,55 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { resolve } from "node:path";
+import { $ } from "bun";
+import metadata from "../package.json" with { type: "json" };
 
-const execFileAsync = promisify(execFile);
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const npmCli = process.env.npm_execpath;
-assert.ok(npmCli, "Run the package smoke test through an npm script.");
-const temporaryRoot = await mkdtemp(resolve(tmpdir(), "expresso-package-smoke-"));
-const packageDirectory = resolve(temporaryRoot, "package");
-const projectDirectory = resolve(temporaryRoot, "project");
-const installedPackage = resolve(
-  projectDirectory,
-  "node_modules",
-  "@technodotventures",
-  "expresso",
-);
-const expressoCli = resolve(installedPackage, "src", "cli.mjs");
+const project = await mkdtemp(resolve(tmpdir(), "expresso-package-"));
+const tarball = resolve(project, "expresso.tgz");
+const installed = resolve(project, "node_modules", metadata.name);
+const bun = process.execPath;
 
 try {
-  await mkdir(packageDirectory);
-  await mkdir(projectDirectory);
-  const packed = await execFileAsync(
-    process.execPath,
-    [npmCli, "pack", "--json", "--pack-destination", packageDirectory],
-    {
-      cwd: root,
-      env: {
-        ...process.env,
-        npm_config_cache: resolve(temporaryRoot, "npm-cache"),
-      },
-    },
-  );
-  const [metadata] = JSON.parse(packed.stdout);
-  assert.equal(metadata.name, "@technodotventures/expresso");
-  assert.equal(metadata.version, "0.3.4");
-  assert.ok(metadata.files.some((file) => file.path === "src/cli.mjs"));
-  assert.ok(metadata.files.some((file) => file.path === "providers/catalog.json"));
-  assert.ok(metadata.files.some((file) => file.path === "README.md"));
-  assert.ok(metadata.files.some((file) => file.path === "LICENSE"));
-  assert.ok(metadata.files.some((file) => file.path === "SECURITY.md"));
-  assert.ok(metadata.files.some((file) => file.path === "SUPPORT.md"));
-  assert.ok(metadata.files.some((file) => file.path === "test/runtime.test.mjs"));
-  assert.ok(metadata.files.some((file) => file.path === "docs/spec/language.md"));
-  assert.ok(metadata.files.every((file) => (
-    !file.path.startsWith(".github/")
-    && !file.path.startsWith("scripts/")
-  )));
+  await $`${bun} pm pack --filename ${tarball} --ignore-scripts`.quiet();
+  await Bun.write(resolve(project, "package.json"), '{"private":true}');
+  await $`${bun} add --ignore-scripts ./expresso.tgz`.cwd(project).quiet();
 
-  const tarball = resolve(packageDirectory, metadata.filename);
-  await writeFile(
-    resolve(projectDirectory, "package.json"),
-    `${JSON.stringify({ private: true, type: "module" }, null, 2)}\n`,
-  );
-  await execFileAsync(
-    process.execPath,
-    [
-      npmCli,
-      "install",
-      "--ignore-scripts",
-      "--no-audit",
-      "--no-fund",
-      tarball,
-    ],
-    {
-      cwd: projectDirectory,
-      env: {
-        ...process.env,
-        npm_config_cache: resolve(temporaryRoot, "npm-cache"),
-      },
-    },
-  );
-  const installedMetadata = JSON.parse(
-    await readFile(resolve(installedPackage, "package.json"), "utf8"),
-  );
-  assert.equal(installedMetadata.bin.expresso, "src/cli.mjs");
-  await execFileAsync(process.execPath, [expressoCli, "init"], {
-    cwd: projectDirectory,
-  });
-  const checked = await execFileAsync(
-    process.execPath,
-    [expressoCli, "check", "expresso/refund.expresso"],
-    { cwd: projectDirectory },
-  );
-  assert.match(checked.stdout, /VERIFIED/);
-  await execFileAsync(
-    process.execPath,
-    [
-      expressoCli,
-      "compile",
-      "expresso/refund.expresso",
-      "--out",
-      "expresso/refund.ir.json",
-    ],
-    { cwd: projectDirectory },
-  );
-  const ir = JSON.parse(
-    await readFile(resolve(projectDirectory, "expresso/refund.ir.json"), "utf8"),
-  );
+  const pkg = await Bun.file(resolve(installed, "package.json")).json();
+  assert.equal(pkg.name, metadata.name);
+  assert.equal(pkg.version, metadata.version);
+  assert.equal(pkg.bin.expresso, "src/cli.mjs");
+  for (const path of [
+    pkg.bin.expresso, "providers/catalog.json", "README.md", "LICENSE",
+    "SECURITY.md", "SUPPORT.md", "test/runtime.test.mjs", "docs/spec/language.md",
+  ]) {
+    assert.ok(await Bun.file(resolve(installed, path)).exists(), path);
+  }
+  const files = await new Bun.Archive(Bun.file(tarball)).files();
+  for (const path of files.keys()) {
+    assert.doesNotMatch(path, /^package\/(?:\.github|scripts|node_modules)\//);
+  }
+
+  await $`${bun} run expresso init`.cwd(project).quiet();
+  const checked = await $`${bun} run expresso check expresso/refund.expresso`.cwd(project).text();
+  assert.match(checked, /VERIFIED/);
+  await $`${bun} run expresso compile expresso/refund.expresso --out refund.ir.json`.cwd(project).quiet();
+  const ir = await Bun.file(resolve(project, "refund.ir.json")).json();
   assert.equal(ir.irVersion, "1");
-
-  const libraryProbe = resolve(projectDirectory, "library-probe.mjs");
-  await writeFile(
-    libraryProbe,
-    [
-      'import { execute, parse, verifyIR } from "@technodotventures/expresso";',
-      'if (![execute, parse, verifyIR].every((value) => typeof value === "function")) {',
-      '  throw new Error("Expected public library exports are missing.");',
-      "}",
-      "",
-    ].join("\n"),
-  );
-  await execFileAsync(process.execPath, [libraryProbe], {
-    cwd: projectDirectory,
-  });
-
-  const catalog = JSON.parse(
-    await readFile(resolve(projectDirectory, "expresso/providers.json"), "utf8"),
-  );
+  const catalog = await Bun.file(resolve(project, "expresso/providers.json")).json();
   assert.equal(catalog.catalogVersion, "1");
-  process.stdout.write(
-    `Package smoke test passed for ${metadata.name}@${metadata.version}.\n`,
-  );
+
+  const probe = `
+    import { execute, parse, verifyIR } from "${pkg.name}";
+    import { runExperiment } from "${pkg.name}/harness";
+    import { createSyntheticProviders } from "${pkg.name}/synthetic-providers";
+    import catalog from "${pkg.name}/provider-catalog" with {type: "json"};
+    const ir = await Bun.file("refund.ir.json").json();
+    if (![execute, parse, runExperiment, createSyntheticProviders].every(fn => typeof fn === "function")
+        || !verifyIR(ir, catalog).executable) throw new Error("Invalid package exports or IR");
+  `;
+  await $`${bun} -e ${probe}`.cwd(project).quiet();
+  console.log(`Package smoke test passed for ${pkg.name}@${pkg.version}.`);
 } finally {
-  await rm(temporaryRoot, { recursive: true, force: true });
+  await rm(project, { recursive: true, force: true });
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import test from "node:test";
+import { test } from "bun:test";
 import { compile } from "../src/compiler/compile.mjs";
 import { parse } from "../src/language/parser.mjs";
 import { loadCatalog } from "../src/providers/catalog.mjs";

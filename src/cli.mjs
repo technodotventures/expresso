@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 import {
   access,
@@ -121,7 +121,7 @@ async function initCommand(commandArgs) {
   process.stdout.write(`Initialized Expresso in ${expressoDirectory}\n\n`);
   process.stdout.write("Next:\n");
   process.stdout.write(
-    `  npx @technodotventures/expresso check ${
+    `  bunx @technodotventures/expresso check ${
       JSON.stringify(relative(process.cwd(), workflowPath))
     }\n`,
   );
@@ -133,8 +133,7 @@ async function checkCommand(commandArgs) {
     options,
     "check requires exactly one .expresso file.",
   );
-  const { source, catalog, result } = await checkFile(file, options.catalog);
-  void source;
+  const result = await checkFile(file, options.catalog);
   emitResult(result, file, options.json);
   process.exitCode = result.ok ? (result.executable ? 0 : 2) : 1;
 }
@@ -371,8 +370,7 @@ async function checkFile(file, catalogPath) {
     await resolveCatalogPath(catalogPath, file),
   );
   const parsed = parse(source);
-  const result = parsed.ok ? verifyProgram(parsed.ast, catalog) : parsed;
-  return { source, catalog, result };
+  return parsed.ok ? verifyProgram(parsed.ast, catalog) : parsed;
 }
 
 async function resolveCatalogPath(requestedPath, sourcePath) {

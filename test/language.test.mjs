@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { parse } from "../src/language/parser.mjs";
 import { fixture } from "./helpers.mjs";
 

@@ -52,18 +52,18 @@ the boundary explicit and enforces the path you declare.
 
 ## Try it
 
-Requirements: Node.js 22 or newer. To verify a repository checkout:
+Requirements: Bun 1.5 or newer. To verify a repository checkout:
 
 ```bash
-npm ci
-npm run verify
+bun ci --ignore-scripts
+bun run verify
 ```
 
 A developer can start in an existing project without cloning this repository:
 
 ```bash
-npx @technodotventures/expresso init
-npx @technodotventures/expresso check expresso/refund.expresso
+bunx @technodotventures/expresso init
+bunx @technodotventures/expresso check expresso/refund.expresso
 ```
 
 `init` creates a checked example and a local provider catalog in `expresso/`. It
@@ -77,8 +77,8 @@ issues one synthetic refund, loses that provider reply, reconciles the existing
 effect, then sends one confirmation and closes one support ticket:
 
 ```bash
-node src/cli.mjs check examples/customer-resolution.expresso
-node src/cli.mjs demo customer-resolution --json
+bun src/cli.mjs check examples/customer-resolution.expresso
+bun src/cli.mjs demo customer-resolution --json
 ```
 
 The JSON trace separates the interrupted journal from external provider state,
@@ -171,8 +171,8 @@ codex plugin add expresso@expresso
 
 The plugin teaches Codex the same `observe` → `validate` → `action` authoring
 loop and runs compiler code generated from the tagged release. Maintainers can
-verify the bundle from a checkout with `npm run check:plugin` and
-`npm run test:plugin`.
+verify the bundle from a checkout with `bun run check:plugin` and
+`bun run test:plugin`.
 
 ## Use with Claude Code
 

@@ -1,10 +1,11 @@
+import metadata from "../package.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { copyFile, cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
-import test from "node:test";
+import { onTestFinished, test } from "bun:test";
 
 const execFileAsync = promisify(execFile);
 const pluginRoot = resolve("plugins/expresso-agent-authoring");
@@ -37,7 +38,7 @@ test("plugin metadata and generated compiler version stay aligned", async () => 
   );
 
   assert.equal(plugin.name, "expresso");
-  assert.equal(plugin.version, "0.3.4");
+  assert.equal(plugin.version, metadata.version);
   assert.equal(plugin.homepage, "https://expresso.build");
   assert.equal(plugin.author.url, "https://www.techno.ventures");
   assert.ok(plugin.interface.displayName.length <= 30);
@@ -67,9 +68,9 @@ test("plugin metadata and generated compiler version stay aligned", async () => 
   );
 });
 
-test("bundled checker works from an unrelated project", async (t) => {
+test("bundled checker works from an unrelated project", async () => {
   const project = await mkdtemp(resolve(tmpdir(), "expresso-plugin-test-"));
-  t.after(() => rm(project, { recursive: true, force: true }));
+  onTestFinished(() => rm(project, { recursive: true, force: true }));
   await copyFile(resolve("examples/refund.expresso"), resolve(project, "agent.expresso"));
 
   const checked = await execFileAsync(
@@ -80,11 +81,11 @@ test("bundled checker works from an unrelated project", async (t) => {
   assert.match(checked.stdout, /VERIFIED/);
 });
 
-test("Claude marketplace plugin remains self-contained after caching", async (t) => {
+test("Claude marketplace plugin remains self-contained after caching", async () => {
   const cache = await mkdtemp(resolve(tmpdir(), "expresso-claude-plugin-"));
   const cachedPlugin = resolve(cache, "expresso");
   const project = resolve(cache, "project");
-  t.after(() => rm(cache, { recursive: true, force: true }));
+  onTestFinished(() => rm(cache, { recursive: true, force: true }));
 
   await cp(pluginRoot, cachedPlugin, { recursive: true });
   await cp(resolve("examples"), project, { recursive: true });
@@ -106,9 +107,9 @@ test("Claude marketplace plugin remains self-contained after caching", async (t)
   assert.match(checked.stdout, /VERIFIED/);
 });
 
-test("bundled checker returns repair diagnostics for unsafe source", async (t) => {
+test("bundled checker returns repair diagnostics for unsafe source", async () => {
   const project = await mkdtemp(resolve(tmpdir(), "expresso-plugin-invalid-"));
-  t.after(() => rm(project, { recursive: true, force: true }));
+  onTestFinished(() => rm(project, { recursive: true, force: true }));
   await copyFile(
     resolve("experiments/fixtures/refund.invalid.expresso"),
     resolve(project, "unsafe.expresso"),

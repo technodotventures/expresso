@@ -12,24 +12,24 @@ jobs:
     runs-on: ubuntu-latest
     environment: npm
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-          package-manager-cache: false
-      - run: npm install --global npm@11.15.0
-      - run: npm ci
-      - run: npm run verify
-      - run: npm run verify:release-ref
+      - uses: actions/checkout@v7.0.1
+      - uses: oven-sh/setup-bun@v2.2.0
+      - run: bun run verify:release-ref
+      - run: bun ci --ignore-scripts
+      - run: bun run verify
       - name: Package agent authoring plugin
         run: >-
           git archive --format=zip
           --output expresso-agent-authoring-plugin.zip
           HEAD:plugins/expresso-agent-authoring
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: expresso-agent-authoring-plugin-${{ github.ref_name }}
           path: expresso-agent-authoring-plugin.zip
           if-no-files-found: error
-      - run: npm publish --access public --tag latest
+      # npm trusted publishing issues provenance for this tagged release.
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: bunx npm@12.2.3 publish --access public --tag latest

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { fixtureAdapter } from "../src/harness/adapters.mjs";
 import { loadTasks, runExperiment } from "../src/harness/run.mjs";
 

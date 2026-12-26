@@ -17,11 +17,11 @@ class, or authority mechanism.
 ## Local workflow
 
 ```bash
-npm ci
-npm run verify
+bun ci --ignore-scripts
+bun run verify
 ```
 
-Use Node.js 22 or newer. `npm run verify` runs semantic and runtime tests, the
+Use Bun 1.5 or newer. `bun run verify` runs semantic and runtime tests, the
 example workflows, the generated plugin check, and a clean-room npm package
 installation.
 

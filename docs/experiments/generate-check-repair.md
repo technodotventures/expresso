@@ -41,7 +41,7 @@ task + minimized provider catalog
 Run the deterministic fixture:
 
 ```bash
-npm run experiment
+bun run experiment
 ```
 
 The first fixture attempt intentionally violates four rules. The second repairs
@@ -52,7 +52,7 @@ them. This verifies harness mechanics; it is not model evidence.
 Run:
 
 ```bash
-node src/cli.mjs experiment experiments/tasks.json \
+bun src/cli.mjs experiment experiments/tasks.json \
   --model-command /absolute/path/to/model-adapter
 ```
 

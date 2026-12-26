@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -79,6 +79,6 @@ function help() {
   process.stdout.write(`Expresso authoring checker
 
 Usage:
-  node expresso.mjs check <file> [--catalog <file>] [--json]
+  bun expresso.mjs check <file> [--catalog <file>] [--json]
 `);
 }

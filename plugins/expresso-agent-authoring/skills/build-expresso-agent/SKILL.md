@@ -32,7 +32,7 @@ language admissibility, not provider truth or deployment approval.
 6. Validate every changed file:
 
    ```bash
-   node <skill-directory>/scripts/expresso.mjs check <file>
+   bun <skill-directory>/scripts/expresso.mjs check <file>
    ```
 
    Resolve `<skill-directory>` to the directory containing this `SKILL.md`.

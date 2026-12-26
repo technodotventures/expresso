@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "bun:test";
 import { parse } from "../src/language/parser.mjs";
 import { verifyProgram } from "../src/verifier/source-verifier.mjs";
 import { verifyIR } from "../src/verifier/ir-verifier.mjs";

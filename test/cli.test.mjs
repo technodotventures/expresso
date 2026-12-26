@@ -1,22 +1,23 @@
+import metadata from "../package.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
-import test from "node:test";
+import { onTestFinished, test } from "bun:test";
 
 const execFileAsync = promisify(execFile);
 const cli = resolve("src/cli.mjs");
 
 test("reports the package version", async () => {
   const result = await execFileAsync(process.execPath, [cli, "--version"]);
-  assert.equal(result.stdout.trim(), "0.3.4");
+  assert.equal(result.stdout.trim(), metadata.version);
 });
 
-test("initializes and checks a workflow in a blank project", async (t) => {
+test("initializes and checks a workflow in a blank project", async () => {
   const project = await mkdtemp(resolve(tmpdir(), "expresso-cli-test-"));
-  t.after(() => rm(project, { recursive: true, force: true }));
+  onTestFinished(() => rm(project, { recursive: true, force: true }));
 
   const initialized = await execFileAsync(process.execPath, [cli, "init"], {
     cwd: project,
@@ -45,9 +46,9 @@ test("initializes and checks a workflow in a blank project", async (t) => {
   );
 });
 
-test("initializes a named project and resolves its adjacent catalog", async (t) => {
+test("initializes a named project and resolves its adjacent catalog", async () => {
   const project = await mkdtemp(resolve(tmpdir(), "expresso-cli-target-"));
-  t.after(() => rm(project, { recursive: true, force: true }));
+  onTestFinished(() => rm(project, { recursive: true, force: true }));
 
   const initialized = await execFileAsync(
     process.execPath,

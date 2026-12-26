@@ -7,7 +7,7 @@ authoring plugin for consequential agent actions.
   reproducible compiler, CLI, plugin, and synthetic-runtime defects.
 - Use a semantic proposal issue before changing language, authority, identity,
   recovery, or provider-contract behavior.
-- Include the Expresso version, Node.js version, command, minimal synthetic
+- Include the Expresso version, Bun version, command, minimal synthetic
   source, and complete diagnostics.
 - Do not include credentials, production identifiers, customer data, or
   provider secrets.
