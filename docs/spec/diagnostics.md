@@ -41,6 +41,7 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 | `E109` | Reserved or duplicate binding |
 | `E110` | Unknown value |
 | `E111` | Unsupported expression node |
+| `E112` | Incompatible ordering operands |
 | `E200` | Validation has no deterministic requirement |
 | `W200` | Validation source is already untainted |
 | `E201` | Action provider identity missing |
@@ -51,6 +52,7 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 | `B206` | Recovery unknown; execution blocked |
 | `E207` | Action input missing |
 | `E208` | Validation returns a different unvalidated observation |
+| `E209` | Requirement cannot produce a boolean |
 
 ## Runtime IR
 

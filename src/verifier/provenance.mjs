@@ -1,8 +1,10 @@
 import { diagnostic } from "../core/diagnostics.mjs";
 
 /** @import { Diagnostic } from "../core/diagnostics.mjs" */
-/** @import { Expression, Schema } from "../language/model.d.ts" */
+/** @import { Expression } from "../language/model.d.ts" */
 /**
+ * @typedef {string | {fields: Map<string, Shape>}} Shape
+ * @typedef {{ binding: Binding, shape: Shape }} Value
  * @typedef {{provenance: string, tainted: boolean, stable: boolean, sources?: string[],
  *    stabilityReason?: string, evidence?: string}} Binding
  */
@@ -30,33 +32,36 @@ function mergeBindings(bindings) {
 }
 
 /**
- * @param {Map<string, Binding>} environment
- * @param {Schema} schema
+ * @param {Map<string, Value>} environment
  * @param {Diagnostic[]} diagnostics
  */
-export function expressionAnalyzer(environment, schema, diagnostics) {
-  /** @param {Expression} expression @param {string} [validating] @returns {Binding} */
+export function expressionAnalyzer(environment, diagnostics) {
+  /** @param {Expression} expression @param {string} [validating] @returns {Value} */
   function analyze(expression, validating) {
     switch (expression.type) {
       case "Literal":
-        return baseBinding("literal");
+        return {
+          binding: baseBinding("literal"),
+          shape: typeof expression.value === "number" ? "integer" : typeof expression.value,
+        };
       case "Reference": {
-        const [root, field] = expression.path;
-        const binding = environment.get(root);
-        const invalidInput = root === "input" && field && (
-          !Object.hasOwn(schema.fields, field)
-          || (expression.path.length > 2 && schema.fields[field].type !== "any")
-        );
-        if (!binding || invalidInput) {
+        const [root, ...path] = expression.path;
+        const value = environment.get(root);
+        let shape = value?.shape;
+        for (const field of path) {
+          if (shape === "any") break;
+          shape = typeof shape === "object" ? shape.fields.get(field) : undefined;
+        }
+        if (!value || !shape) {
           diagnostics.push(diagnostic({
             code: "E110",
             message: `Unknown value '${expression.path.join(".")}'.`,
             location: expression.location,
             repair: "Reference a declared input field or a value bound by an earlier step.",
           }));
-          return baseBinding("unknown");
+          return { binding: baseBinding("unknown"), shape: "any" };
         }
-        if (validating && binding.tainted && root !== validating) {
+        if (validating && value.binding.tainted && root !== validating) {
           diagnostics.push(diagnostic({
             code: "E208",
             message: `Validation of '${validating}' cannot discharge observation '${root}'.`,
@@ -64,18 +69,39 @@ export function expressionAnalyzer(environment, schema, diagnostics) {
             location: expression.location,
           }));
         }
-        return binding;
+        return { binding: value.binding, shape };
       }
-      case "RecordExpression":
-        return mergeBindings(Object.values(expression.fields).map(value => analyze(value, validating)));
-      case "BinaryExpression":
-        return mergeBindings([analyze(expression.left, validating), analyze(expression.right, validating)]);
+      case "RecordExpression": {
+        const bindings = [];
+        const fields = new Map();
+        for (const [name, item] of Object.entries(expression.fields)) {
+          const { binding, shape } = analyze(item, validating);
+          bindings.push(binding);
+          fields.set(name, shape);
+        }
+        return { binding: mergeBindings(bindings), shape: { fields } };
+      }
+      case "BinaryExpression": {
+        const left = analyze(expression.left, validating);
+        const right = analyze(expression.right, validating);
+        if (expression.operator !== "==" && expression.operator !== "!="
+            && !["string", "integer"].some(type =>
+              (left.shape === type || left.shape === "any") && (right.shape === type || right.shape === "any"))) {
+          diagnostics.push(diagnostic({
+            code: "E112",
+            message: "Ordering requires two integers or two strings.",
+            location: expression.location,
+            repair: "Compare values of the same ordered type.",
+          }));
+        }
+        return { binding: mergeBindings([left.binding, right.binding]), shape: "boolean" };
+      }
       default:
         diagnostics.push(diagnostic({
           code: "E111", message: "Unsupported expression node.",
           repair: "Use a literal, reference, record or comparison.",
         }));
-        return baseBinding("unknown");
+        return { binding: baseBinding("unknown"), shape: "any" };
     }
   }
   return analyze;

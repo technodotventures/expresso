@@ -173,3 +173,47 @@ test("repair details contain only the provider facts needed for authoring", asyn
   assert.ok(result.diagnostics.some(item => item.code === "E205"));
   assert.doesNotMatch(JSON.stringify(result.diagnostics), /omit-this/);
 });
+
+test("tracks closed record fields and scalar types through validation and IR verification", async () => {
+  const { source, catalog, compiled } = await foundation();
+  for (const [from, to, code] of [
+    ["identity refund.refund_id", "identity refund.missing", "E110"],
+    ["identity refund.refund_id", "identity refund.order_id.length", "E110"],
+    ["proposal.amount > 0", "input.case_id > 0", "E112"],
+    ["proposal.amount > 0", "proposal.amount < true", "E112"],
+    ["proposal.amount > 0", "input.remaining_paid", "E209"],
+    ["proposal.amount > 0", "{ ok: true }", "E209"],
+  ]) {
+    const { ast } = parse(source.replace(from, to));
+    assert.ok(ast);
+    const result = verifyProgram(ast, catalog);
+    assert.equal(result.executable, false);
+    assert.ok(result.diagnostics.some(issue => issue.code === code), to);
+  }
+  const action = compiled.ir.steps.find(step => step.kind === "action");
+  assert.ok(action);
+  action.providerIdentity = { type: "Reference", path: ["refund", "constructor"] };
+  assert.ok(verifyIR(compiled.ir, catalog).diagnostics.some(issue => issue.code === "IR_E110"));
+});
+
+test("preserves dynamic fields while checking nested records and validated aliases", async () => {
+  const { catalog } = await foundation();
+  const source = `workflow Shapes {
+    input { name: secret data: any enabled: boolean }
+    let first = validate input {
+      require input.enabled
+      require input.name < "z"
+      return { details: { id: input.data.id } }
+    }
+    let second = validate first {
+      require first.details.id.allowed
+      return first.details
+    }
+    let third = validate second { require true return second.id.name }
+  }`;
+  for (const [path, expected] of Object.entries({ "second.id.name": true, "second.typo.name": false })) {
+    const { ast } = parse(source.replace("second.id.name", path));
+    assert.ok(ast);
+    assert.equal(verifyProgram(ast, catalog).executable, expected);
+  }
+});

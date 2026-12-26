@@ -711,25 +711,33 @@ function mergeBindings(bindings) {
     sources: [...new Set(bindings.flatMap((item) => item.sources ?? [item.provenance]))]
   };
 }
-function expressionAnalyzer(environment, schema, diagnostics) {
+function expressionAnalyzer(environment, diagnostics) {
   function analyze(expression, validating) {
     switch (expression.type) {
       case "Literal":
-        return baseBinding("literal");
+        return {
+          binding: baseBinding("literal"),
+          shape: typeof expression.value === "number" ? "integer" : typeof expression.value
+        };
       case "Reference": {
-        const [root, field] = expression.path;
-        const binding = environment.get(root);
-        const invalidInput = root === "input" && field && (!Object.hasOwn(schema.fields, field) || expression.path.length > 2 && schema.fields[field].type !== "any");
-        if (!binding || invalidInput) {
+        const [root, ...path] = expression.path;
+        const value = environment.get(root);
+        let shape = value?.shape;
+        for (const field of path) {
+          if (shape === "any")
+            break;
+          shape = typeof shape === "object" ? shape.fields.get(field) : undefined;
+        }
+        if (!value || !shape) {
           diagnostics.push(diagnostic({
             code: "E110",
             message: `Unknown value '${expression.path.join(".")}'.`,
             location: expression.location,
             repair: "Reference a declared input field or a value bound by an earlier step."
           }));
-          return baseBinding("unknown");
+          return { binding: baseBinding("unknown"), shape: "any" };
         }
-        if (validating && binding.tainted && root !== validating) {
+        if (validating && value.binding.tainted && root !== validating) {
           diagnostics.push(diagnostic({
             code: "E208",
             message: `Validation of '${validating}' cannot discharge observation '${root}'.`,
@@ -737,19 +745,38 @@ function expressionAnalyzer(environment, schema, diagnostics) {
             location: expression.location
           }));
         }
-        return binding;
+        return { binding: value.binding, shape };
       }
-      case "RecordExpression":
-        return mergeBindings(Object.values(expression.fields).map((value) => analyze(value, validating)));
-      case "BinaryExpression":
-        return mergeBindings([analyze(expression.left, validating), analyze(expression.right, validating)]);
+      case "RecordExpression": {
+        const bindings = [];
+        const fields = new Map;
+        for (const [name, item] of Object.entries(expression.fields)) {
+          const { binding, shape } = analyze(item, validating);
+          bindings.push(binding);
+          fields.set(name, shape);
+        }
+        return { binding: mergeBindings(bindings), shape: { fields } };
+      }
+      case "BinaryExpression": {
+        const left = analyze(expression.left, validating);
+        const right = analyze(expression.right, validating);
+        if (expression.operator !== "==" && expression.operator !== "!=" && !["string", "integer"].some((type) => (left.shape === type || left.shape === "any") && (right.shape === type || right.shape === "any"))) {
+          diagnostics.push(diagnostic({
+            code: "E112",
+            message: "Ordering requires two integers or two strings.",
+            location: expression.location,
+            repair: "Compare values of the same ordered type."
+          }));
+        }
+        return { binding: mergeBindings([left.binding, right.binding]), shape: "boolean" };
+      }
       default:
         diagnostics.push(diagnostic({
           code: "E111",
           message: "Unsupported expression node.",
           repair: "Use a literal, reference, record or comparison."
         }));
-        return baseBinding("unknown");
+        return { binding: baseBinding("unknown"), shape: "any" };
     }
   }
   return analyze;
@@ -758,11 +785,12 @@ function expressionAnalyzer(environment, schema, diagnostics) {
 // src/verifier/source-verifier.mjs
 function verifyProgram(ast, catalog) {
   const { diagnostics } = validateCatalog(catalog);
-  const environment = new Map([["input", baseBinding("input")]]);
+  const fields = new Map(Object.entries(ast.input.fields).map(([name, { type }]) => [name, type === "secret" ? "string" : type]));
+  const environment = new Map([["input", { binding: baseBinding("input"), shape: { fields } }]]);
   const labels = new Set;
   const declaredGrants = new Set(ast.grants);
   const requiredRuntimeGrants = new Set;
-  const analyze = expressionAnalyzer(environment, ast.input, diagnostics);
+  const analyze = expressionAnalyzer(environment, diagnostics);
   const add = (item) => diagnostics.push(diagnostic(item));
   if (!diagnostics.length) {
     for (const statement of ast.statements)
@@ -773,7 +801,7 @@ function verifyProgram(ast, catalog) {
     analysis: {
       declaredGrants: [...declaredGrants],
       requiredRuntimeGrants: [...requiredRuntimeGrants],
-      variables: Object.fromEntries(environment)
+      variables: Object.fromEntries(environment.entries().map(([name, value]) => [name, value.binding]))
     }
   };
   function check(statement) {
@@ -806,7 +834,7 @@ function verifyProgram(ast, catalog) {
     if (statement.type === "Observe") {
       checkOperation(statement);
       analyze(statement.input);
-      environment.set(statement.binding, baseBinding("observed"));
+      environment.set(statement.binding, { binding: baseBinding("observed"), shape: "any" });
       return;
     }
     if (statement.type === "Validate") {
@@ -818,7 +846,7 @@ function verifyProgram(ast, catalog) {
           repair: "Name a binding defined before the validation.",
           location: statement.location
         });
-      } else if (!source.tainted) {
+      } else if (!source.binding.tainted) {
         add({
           code: "W200",
           severity: "warning",
@@ -834,10 +862,19 @@ function verifyProgram(ast, catalog) {
           repair: "Add a business constraint, independent comparison, or approval boundary."
         });
       }
-      for (const requirement of statement.requirements)
-        analyze(requirement);
-      analyze(statement.value, statement.source);
-      environment.set(statement.binding, baseBinding("validated"));
+      for (const requirement of statement.requirements) {
+        const { shape } = analyze(requirement);
+        if (shape !== "boolean" && shape !== "any") {
+          add({
+            code: "E209",
+            message: "A requirement must evaluate to a boolean.",
+            location: requirement.location,
+            repair: "Use a boolean field or a comparison."
+          });
+        }
+      }
+      const { shape } = analyze(statement.value, statement.source);
+      environment.set(statement.binding, { binding: baseBinding("validated"), shape });
       return;
     }
     const operation = checkOperation(statement);
@@ -849,7 +886,7 @@ function verifyProgram(ast, catalog) {
         repair: "Add identity <expression over workflow input or validated data>."
       });
     } else {
-      const identity = analyze(statement.identity);
+      const { binding: identity } = analyze(statement.identity);
       if (identity.tainted || !identity.stable) {
         add({
           code: "E202",
@@ -871,7 +908,7 @@ function verifyProgram(ast, catalog) {
         location: statement.location,
         repair: "Add input { ... } using untainted workflow values."
       });
-    } else if (analyze(statement.input).tainted) {
+    } else if (analyze(statement.input).binding.tainted) {
       add({
         code: "E203",
         message: `Observed data reaches action '${statement.label}' without validation.`,

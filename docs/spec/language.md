@@ -34,7 +34,10 @@ Input schemas support:
 - `secret`
 - `any`
 
-The verifier checks declared input references. The runtime requires the exact
+The verifier checks references into declared input and closed records returned
+by validation. It rejects ordering operands with incompatible known types and
+requirements that cannot produce a boolean. Observed values and `any` fields
+are checked at runtime. The runtime requires the exact
 declared field set before dispatch. Integers must be safe, and `secret` is a
 string whose storage and redaction remain the host's responsibility. `any`
 accepts any supported value. Ordering compares two integers or two strings.

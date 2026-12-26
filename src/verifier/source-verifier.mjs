@@ -10,12 +10,15 @@ import { baseBinding, expressionAnalyzer } from "./provenance.mjs";
 /** @param {Workflow} ast @param {Catalog} catalog */
 export function verifyProgram(ast, catalog) {
   const { diagnostics } = validateCatalog(catalog);
-  const environment = new Map([["input", baseBinding("input")]]);
+  const fields = new Map(Object.entries(ast.input.fields).map(([name, { type }]) =>
+    [name, type === "secret" ? "string" : type]));
+  /** @type {Map<string, import("./provenance.mjs").Value>} */
+  const environment = new Map([["input", { binding: baseBinding("input"), shape: { fields } }]]);
   const labels = new Set();
   const declaredGrants = new Set(ast.grants);
   /** @type {Set<string>} */
   const requiredRuntimeGrants = new Set();
-  const analyze = expressionAnalyzer(environment, ast.input, diagnostics);
+  const analyze = expressionAnalyzer(environment, diagnostics);
 
   /** @param {Issue} item */
   const add = item => diagnostics.push(diagnostic(item));
@@ -29,7 +32,7 @@ export function verifyProgram(ast, catalog) {
     analysis: {
       declaredGrants: [...declaredGrants],
       requiredRuntimeGrants: [...requiredRuntimeGrants],
-      variables: Object.fromEntries(environment),
+      variables: Object.fromEntries(environment.entries().map(([name, value]) => [name, value.binding])),
     },
   };
 
@@ -63,7 +66,7 @@ export function verifyProgram(ast, catalog) {
     if (statement.type === "Observe") {
       checkOperation(statement);
       analyze(statement.input);
-      environment.set(statement.binding, baseBinding("observed"));
+      environment.set(statement.binding, { binding: baseBinding("observed"), shape: "any" });
       return;
     }
 
@@ -76,7 +79,7 @@ export function verifyProgram(ast, catalog) {
           repair: "Name a binding defined before the validation.",
           location: statement.location,
         });
-      } else if (!source.tainted) {
+      } else if (!source.binding.tainted) {
         add({
           code: "W200",
           severity: "warning",
@@ -92,9 +95,19 @@ export function verifyProgram(ast, catalog) {
           repair: "Add a business constraint, independent comparison, or approval boundary.",
         });
       }
-      for (const requirement of statement.requirements) analyze(requirement);
-      analyze(statement.value, statement.source);
-      environment.set(statement.binding, baseBinding("validated"));
+      for (const requirement of statement.requirements) {
+        const { shape } = analyze(requirement);
+        if (shape !== "boolean" && shape !== "any") {
+          add({
+            code: "E209",
+            message: "A requirement must evaluate to a boolean.",
+            location: requirement.location,
+            repair: "Use a boolean field or a comparison.",
+          });
+        }
+      }
+      const { shape } = analyze(statement.value, statement.source);
+      environment.set(statement.binding, { binding: baseBinding("validated"), shape });
       return;
     }
 
@@ -108,7 +121,7 @@ export function verifyProgram(ast, catalog) {
         repair: "Add identity <expression over workflow input or validated data>.",
       });
     } else {
-      const identity = analyze(statement.identity);
+      const { binding: identity } = analyze(statement.identity);
       if (identity.tainted || !identity.stable) {
         add({
           code: "E202",
@@ -131,7 +144,7 @@ export function verifyProgram(ast, catalog) {
         location: statement.location,
         repair: "Add input { ... } using untainted workflow values.",
       });
-    } else if (analyze(statement.input).tainted) {
+    } else if (analyze(statement.input).binding.tainted) {
       add({
         code: "E203",
         message: `Observed data reaches action '${statement.label}' without validation.`,
