@@ -4,6 +4,29 @@ All notable changes to Expresso are recorded here.
 
 ## Unreleased
 
+### Changed
+
+- Development, testing, packaging and the standalone authoring checker use
+  Bun 1.5. The package has no runtime dependencies.
+- The verifier checks closed record fields and rejects impossible ordering
+  comparisons and non-boolean requirements. Syntax errors include repair
+  guidance in both the CLI and the authoring plugin.
+- Journal implementations can provide asynchronous `snapshot()` and
+  `append(event)` methods. Execution results include only the current run's
+  journal entries.
+- The experiment runner stops when provider recovery evidence is missing.
+  Round limits must be positive decimal integers.
+
+### Fixed
+
+- Recovery validates the recorded order of provider sites and checks the
+  original input, identity and recovery contract before replay. Ambiguous
+  lookup results leave the action pending.
+- The runtime checks remaining provider handlers before dispatching a new
+  action. Synthetic handlers reject incomplete requests.
+- CLI output writes preserve inputs and replace completed files atomically.
+  Output symlinks are rejected.
+
 ## 0.3.4 — 2026-09-17
 
 ### Added

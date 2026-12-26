@@ -147,9 +147,16 @@ use the bundled catalog only when no local catalog exists.
 compilation includes the IR in `ir`. Use `--out` to write the raw IR to a file,
 or omit both options to print it. Exit codes are 0 for executable, 1 for
 rejected or invalid commands, and 2 for admissible but blocked workflows.
-`demo customer-resolution` prints a prose trace; add `--json` for the
-machine-readable recovery trace.
-A model command receives one JSON request on standard input and must return:
+`compile` and `experiment` replace output files atomically. Use a regular
+output path separate from source files, catalogs and other inputs. The CLI
+rejects symbolic links at the destination.
+
+`demo customer-resolution` prints a prose trace by default. Add `--json` for
+the machine-readable recovery trace.
+
+`experiment` defaults to four attempts per task. Use a positive decimal
+integer for `--max-rounds`. A trusted model command receives one JSON
+request on standard input and must return a JSON object with a source string.
 
 ```json
 { "source": "workflow ..." }
