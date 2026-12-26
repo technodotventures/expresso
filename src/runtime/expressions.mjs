@@ -1,50 +1,75 @@
+import { isDeepStrictEqual } from "node:util";
+import { isRecord, maxRecordDepth } from "../language/grammar.mjs";
+import { RuntimeError } from "./errors.mjs";
+
+/** @import { Expression, RecordExpression, Schema } from "../language/model.d.ts" */
+/** @typedef {Record<string, unknown>} Values */
+
+/** @param {unknown} value @returns {boolean} */
+export function isValue(value, depth = 0) {
+  return typeof value === "string" || typeof value === "boolean" || Number.isSafeInteger(value)
+    || (depth < maxRecordDepth && isRecord(value)
+      && Object.values(value).every(item => isValue(item, depth + 1)));
+}
+
+/** @param {Schema} schema @param {unknown} input */
+export function validateInput(schema, input) {
+  if (!isRecord(input) || !isValue(input)) {
+    throw new RuntimeError("R004_INPUT", "Expected a record of workflow values.");
+  }
+  for (const [name, { type }] of Object.entries(schema.fields)) {
+    const value = input[name];
+    const valid = type === "any" || (type === "integer" ? Number.isSafeInteger(value)
+      : typeof value === (type === "secret" ? "string" : type));
+    if (!Object.hasOwn(input, name) || !valid) {
+      throw new RuntimeError("R004_INPUT", `Expected input.${name} of type ${type}.`);
+    }
+  }
+  if (Object.keys(input).some(name => !Object.hasOwn(schema.fields, name))) {
+    throw new RuntimeError("R004_INPUT", "Undeclared workflow input field.");
+  }
+}
+
+/** @param {RecordExpression} record @param {Values} environment @returns {Values} */
+export function evaluateRecord(record, environment) {
+  return Object.fromEntries(Object.entries(record.fields).map(([key, value]) =>
+    [key, evaluate(value, environment)]));
+}
+
+/** @param {Expression} expression @param {Values} environment @returns {unknown} */
 export function evaluate(expression, environment) {
-  if (!expression) return undefined;
   switch (expression.type) {
     case "Literal":
       return expression.value;
-    case "Reference":
-      return readPath(environment, expression.path);
-    case "RecordExpression":
-      return Object.fromEntries(
-        Object.entries(expression.fields).map(([key, value]) => [
-          key,
-          evaluate(value, environment),
-        ]),
-      );
-    case "BinaryExpression":
-      return compare(
-        expression.operator,
-        evaluate(expression.left, environment),
-        evaluate(expression.right, environment),
-      );
-    default:
-      throw new Error(`Unsupported expression node '${expression.type}'.`);
-  }
-}
-
-function readPath(environment, path) {
-  let current = environment[path[0]];
-  if (current === undefined) {
-    throw new Error(`Unknown runtime value '${path[0]}'.`);
-  }
-  for (const part of path.slice(1)) {
-    if (current === null || current === undefined || !(part in current)) {
-      throw new Error(`Cannot read '${path.join(".")}'.`);
+    case "Reference": {
+      /** @type {unknown} */
+      let current = environment;
+      for (const part of expression.path) {
+        if (!isRecord(current) || !Object.hasOwn(current, part)) {
+          throw new RuntimeError("R101_REFERENCE", `Cannot read '${expression.path.join(".")}'.`);
+        }
+        current = current[part];
+      }
+      return current;
     }
-    current = current[part];
-  }
-  return current;
-}
-
-function compare(operator, left, right) {
-  switch (operator) {
-    case "==": return left === right;
-    case "!=": return left !== right;
-    case "<": return left < right;
-    case "<=": return left <= right;
-    case ">": return left > right;
-    case ">=": return left >= right;
-    default: throw new Error(`Unsupported operator '${operator}'.`);
+    case "RecordExpression":
+      return evaluateRecord(expression, environment);
+    case "BinaryExpression": {
+      const { operator } = expression;
+      const left = evaluate(expression.left, environment);
+      const right = evaluate(expression.right, environment);
+      if (operator === "==") return isDeepStrictEqual(left, right);
+      if (operator === "!=") return !isDeepStrictEqual(left, right);
+      if ((typeof left === "number" && typeof right === "number")
+          || (typeof left === "string" && typeof right === "string")) {
+        switch (operator) {
+          case "<": return left < right;
+          case "<=": return left <= right;
+          case ">": return left > right;
+          case ">=": return left >= right;
+        }
+      }
+      throw new RuntimeError("R100_VALIDATION_FAILED", "Ordering requires two integers or two strings.");
+    }
   }
 }

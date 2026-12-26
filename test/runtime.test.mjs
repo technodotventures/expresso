@@ -17,7 +17,7 @@ test("preserves the refund provider identity contract", async () => {
   const catalog = await loadCatalog(resolve("providers/catalog.json"));
 
   assert.equal(
-    catalog.operations["payments.refund"].providerIdentity.field,
+    catalog.operations["payments.refund"].providerIdentity?.field,
     "refund_id",
   );
 });
@@ -30,8 +30,10 @@ test("recovers one customer resolution without repeating any completed effect", 
   const catalog = await loadCatalog(resolve("providers/catalog.json"));
   const parsed = parse(source);
   assert.equal(parsed.ok, true);
+  assert.ok(parsed.ast);
   const compiled = compile(parsed.ast, catalog, { source });
   assert.equal(compiled.executable, true);
+  assert.ok(compiled.ir);
 
   const synthetic = createSyntheticProviders({
     failAfterRefundOnce: true,
@@ -139,6 +141,7 @@ test("requires explicit host grants before any provider dispatch", async () => {
     (error) => (
       error instanceof RuntimeError
       && error.code === "R001_IR_REJECTED"
+      && Array.isArray(error.details)
       && error.details.some((item) => item.code === "I101")
     ),
   );
@@ -157,6 +160,7 @@ test("fails closed before repeating a non-repeatable observation", async () => {
   };
   let observationCalls = 0;
   const synthetic = createSyntheticProviders();
+  /** @type {import("../src/runtime/execute.mjs").Providers} */
   const providers = {
     ...synthetic.providers,
     "ai.propose_refund": async () => {
@@ -188,9 +192,11 @@ test("fails closed before repeating a non-repeatable observation", async () => {
 test("rejects observation input drift before redispatch", async () => {
   const { catalog, compiled } = await foundation();
   const observeStep = compiled.ir.steps.find((step) => step.kind === "observe");
+  assert.ok(observeStep);
   const executionId = "runtime-test-observation-drift";
   let observationCalls = 0;
   const synthetic = createSyntheticProviders();
+  /** @type {import("../src/runtime/execute.mjs").Providers} */
   const providers = {
     ...synthetic.providers,
     "ai.propose_refund": async () => {
@@ -230,6 +236,7 @@ test("reconciles a structured provider identity by value", async () => {
   const { catalog, compiled } = await foundation();
   const ir = structuredClone(compiled.ir);
   const action = ir.steps.find((step) => step.kind === "action");
+  assert.ok(action);
   action.providerIdentity = {
     type: "RecordExpression",
     fields: {
@@ -239,6 +246,7 @@ test("reconciles a structured provider identity by value", async () => {
   const synthetic = createSyntheticProviders();
   const refunds = new Map();
   let dispatches = 0;
+  /** @type {import("../src/runtime/execute.mjs").Providers} */
   const providers = {
     ...synthetic.providers,
     "payments.refund": async (actionInput, context) => {
@@ -276,109 +284,51 @@ test("reconciles a structured provider identity by value", async () => {
   assert.equal(dispatches, 1);
 });
 
-test("freezes provider identity at Planned and rejects drift", async () => {
+async function refundRequest() {
   const { catalog, compiled } = await foundation();
-  const synthetic = createSyntheticProviders();
-  const observeStep = compiled.ir.steps.find((step) => step.kind === "observe");
-  const actionStep = compiled.ir.steps.find((step) => step.kind === "action");
-  const executionId = "runtime-test-drift";
-  const journal = new MemoryJournal([
-    {
-      type: "ObservationCommitted",
-      structuralIdentity: `${executionId}/${observeStep.structuralSite}`,
-      output: {
-        amount: 250,
-        customer_id: "customer-1",
-        reason: "duplicate charge",
-      },
-    },
-    {
-      type: "ActionPlanned",
-      structuralIdentity: `${executionId}/${actionStep.structuralSite}`,
-      operation: actionStep.operation,
-      providerIdentity: "different-case",
-      input: { amount: 250 },
-      recovery: "reconcile",
-    },
-  ]);
+  const synthetic = createSyntheticProviders({ failAfterRefundOnce: true });
+  const request = {
+    ir: compiled.ir, catalog, providers: synthetic.providers, executionId: "refund-test",
+    runtimeGrants, input, journal: new MemoryJournal(),
+  };
+  return { request, synthetic };
+}
 
-  await assert.rejects(
-    () => execute({
-      ir: compiled.ir,
-      catalog,
-      providers: synthetic.providers,
-      input,
-      executionId,
-      runtimeGrants,
-      journal,
-    }),
-    (error) => error instanceof RuntimeError && error.code === "R200_IDENTITY_DRIFT",
-  );
+async function pendingRefund() {
+  const fixture = await refundRequest();
+  await assert.rejects(execute(fixture.request), OutcomeUnknownError);
+  return fixture;
+}
+
+test("freezes provider identity at Planned and rejects drift", async () => {
+  const { request, synthetic } = await pendingRefund();
+  const entries = request.journal.snapshot();
+  const plan = entries.find(entry => entry.type === "ActionPlanned");
+  assert.ok(plan);
+  plan.providerIdentity = "different-case";
+  await assert.rejects(execute({ ...request, journal: new MemoryJournal(entries) }),
+    error => error instanceof RuntimeError && error.code === "R200_IDENTITY_DRIFT");
+  assert.equal(synthetic.inspect().dispatches, 1);
 });
 
 test("rejects action recovery and input drift before provider recovery", async () => {
-  const { catalog, compiled } = await foundation();
-  const synthetic = createSyntheticProviders();
-  const observeStep = compiled.ir.steps.find((step) => step.kind === "observe");
-  const actionStep = compiled.ir.steps.find((step) => step.kind === "action");
-  const observation = {
-    type: "ObservationCommitted",
-    structuralIdentity: `placeholder/${observeStep.structuralSite}`,
-    output: {
-      amount: 250,
-      customer_id: input.customer_id,
-      reason: "duplicate charge",
-    },
-  };
-
-  for (const [executionId, planned, expectedCode] of [
-    [
-      "runtime-test-action-recovery-drift",
-      {
-        operation: actionStep.operation,
-        providerIdentity: input.case_id,
-        input: {},
-        recovery: "manual",
-      },
-      "R204_ACTION_PLAN_DRIFT",
-    ],
-    [
-      "runtime-test-action-input-drift",
-      {
-        operation: actionStep.operation,
-        providerIdentity: input.case_id,
-        input: { amount: 1 },
-        recovery: actionStep.recovery,
-      },
-      "R205_ACTION_INPUT_DRIFT",
-    ],
+  const { request, synthetic } = await pendingRefund();
+  let lookups = 0;
+  request.providers["payments.lookup_refund"] = () => { lookups++; return { found: false }; };
+  for (const { change, code } of [
+    { change: { recovery: "manual" }, code: "R204_ACTION_PLAN_DRIFT" },
+    { change: { recoveryOperation: "other.lookup" }, code: "R204_ACTION_PLAN_DRIFT" },
+    { change: { input: { amount: 1 } }, code: "R205_ACTION_INPUT_DRIFT" },
   ]) {
-    const journal = new MemoryJournal([
-      {
-        ...observation,
-        structuralIdentity: `${executionId}/${observeStep.structuralSite}`,
-      },
-      {
-        type: "ActionPlanned",
-        structuralIdentity: `${executionId}/${actionStep.structuralSite}`,
-        ...planned,
-      },
-    ]);
-
-    await assert.rejects(
-      () => execute({
-        ir: compiled.ir,
-        catalog,
-        providers: synthetic.providers,
-        input,
-        executionId,
-        runtimeGrants,
-        journal,
-      }),
-      (error) => error instanceof RuntimeError && error.code === expectedCode,
-    );
+    const entries = request.journal.snapshot();
+    const plan = entries.find(entry => entry.type === "ActionPlanned");
+    assert.ok(plan);
+    Object.assign(plan, change);
+    await assert.rejects(execute({ ...request, journal: new MemoryJournal(entries) }),
+      error => error instanceof RuntimeError && error.code === code);
   }
-  assert.equal(synthetic.inspect().dispatches, 0);
+  assert.equal(lookups, 0);
+  assert.equal(synthetic.inspect().dispatches, 1);
 });
 
 test("fails closed when deterministic validation rejects a proposal", async () => {
@@ -404,4 +354,74 @@ test("fails closed when deterministic validation rejects a proposal", async () =
       && error.code === "R100_VALIDATION_FAILED",
   );
   assert.equal(synthetic.inspect().dispatches, 0);
+});
+
+test("requires an explicit reconciliation answer before redispatch", async () => {
+  const { request, synthetic } = await pendingRefund();
+  for (const invalid of [null, {}, { found: "false" }, { found: true }]) {
+    request.providers["payments.lookup_refund"] = () => invalid;
+    await assert.rejects(execute(request), { code: "R301_PROVIDER_RESULT" });
+  }
+  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(request.journal.snapshot().length, 3);
+});
+
+test("checks committed observations and completed actions against their original plans", async () => {
+  const { request, synthetic } = await pendingRefund();
+  await execute(request);
+  await assert.rejects(execute({ ...request, input: { ...input, case_id: "changed" } }),
+    { code: "R202_OBSERVATION_PLAN_DRIFT" });
+  const action = request.ir.steps.find(step => step.kind === "action");
+  assert.ok(action);
+  action.providerIdentity = { type: "Literal", value: "changed" };
+  await assert.rejects(execute(request), { code: "R200_IDENTITY_DRIFT" });
+  assert.equal(synthetic.inspect().dispatches, 1);
+  const orphaned = request.journal.snapshot().slice(1);
+  await assert.rejects(execute({ ...request, journal: new MemoryJournal(orphaned) }), { code: "R003_JOURNAL" });
+});
+
+test("guards against concurrent execution and mutations after load", async () => {
+  const { request, synthetic } = await refundRequest();
+  const attempt = execute(request);
+  const concurrent = execute(request);
+  request.ir.steps.length = 0;
+  await assert.rejects(concurrent, { code: "R005_IN_PROGRESS" });
+  await assert.rejects(attempt, OutcomeUnknownError);
+  assert.equal(synthetic.inspect().dispatches, 1);
+});
+
+test("validates input before calling providers and rejects coercion and inherited values", async () => {
+  const { request, synthetic } = await refundRequest();
+  for (const invalid of [{}, { ...input, remaining_paid: "500" }, { ...input, remaining_paid: 1.5 }]) {
+    await assert.rejects(execute({ ...request, input: invalid }), { code: "R004_INPUT" });
+  }
+  assert.deepEqual(request.journal.snapshot(), []);
+  request.providers["ai.propose_refund"] = () => ({ amount: "250", customer_id: input.customer_id });
+  await assert.rejects(execute(request), { code: "R100_VALIDATION_FAILED" });
+  const validation = request.ir.steps.find(step => step.kind === "validate");
+  assert.ok(validation);
+  validation.requirements = [{ type: "Reference", path: ["proposal", "constructor"] }];
+  await assert.rejects(execute(request), { code: "R101_REFERENCE" });
+  assert.equal(synthetic.inspect().dispatches, 0);
+});
+
+test("idempotent retries and manual recovery honor the frozen contract", async () => {
+  for (const mode of ["idempotent_retry", "manual"]) {
+    const { request, synthetic } = await refundRequest();
+    const step = request.ir.steps.find(step => step.kind === "action");
+    assert.ok(step);
+    step.recovery = mode;
+    const recovery = request.catalog.operations[step.operation].recovery;
+    recovery.mode = mode;
+    delete recovery.operation;
+    await assert.rejects(execute(request), OutcomeUnknownError);
+    if (mode === "manual") {
+      await assert.rejects(execute(request), { code: "R201_MANUAL_RECOVERY" });
+      assert.equal(synthetic.inspect().dispatches, 1);
+    } else {
+      await execute(request);
+      assert.equal(synthetic.inspect().dispatches, 2);
+      assert.equal(Object.keys(synthetic.inspect().refunds).length, 1);
+    }
+  }
 });

@@ -1,259 +1,210 @@
-import { verifyIR } from "../verifier/ir-verifier.mjs";
-import { evaluate } from "./expressions.mjs";
 import { isDeepStrictEqual } from "node:util";
+import { isNonempty, isRecord } from "../language/grammar.mjs";
+import { verifyIR } from "../verifier/ir-verifier.mjs";
+import { evaluate, evaluateRecord, isValue, validateInput } from "./expressions.mjs";
+import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
 
-export class RuntimeError extends Error {
-  constructor(code, message, details) {
-    super(message);
-    this.name = "RuntimeError";
-    this.code = code;
-    this.details = details;
-  }
-}
+export { OutcomeUnknownError, RuntimeError };
 
-export class OutcomeUnknownError extends RuntimeError {
-  constructor(message = "Provider outcome is unknown.") {
-    super("R_OUTCOME_UNKNOWN", message);
-    this.name = "OutcomeUnknownError";
-  }
-}
+/** @import { IR, ActionStep, ObservationStep } from "../compiler/compile.mjs" */
+/** @import { Catalog } from "../providers/catalog.mjs" */
+/** @import { Journal } from "./journal.mjs" */
+/** @import { Values } from "./expressions.mjs" */
+/**
+ * @typedef {{ executionId: string, structuralIdentity: string, providerIdentity?: unknown }} Context
+ * @typedef {(input: Values, context: Context) => unknown} Handler
+ * @typedef {Record<string, Handler>} Providers
+ * @typedef {{ catalog: Catalog, providers: Providers, executionId: string, journal: Journal }} Host
+ * @typedef {Host & { environment: Values }} Run
+ */
 
-export async function execute({
-  ir,
-  catalog,
-  providers,
-  input,
-  executionId,
-  runtimeGrants,
-  journal,
-}) {
-  const verification = verifyIR(ir, catalog, {
-    runtimeGrants,
-    requireRuntimeGrants: true,
-  });
+/** @type {WeakMap<Journal, Set<string>>} */
+const running = new WeakMap();
+
+/** @param {Host & { ir: IR, input: unknown, runtimeGrants?: string[] }} request */
+export async function execute(request) {
+  const { executionId, journal, runtimeGrants } = request;
+  // Verify the same snapshot that will run after asynchronous provider calls.
+  const { ir, catalog } = structuredClone({ ir: request.ir, catalog: request.catalog });
+  const verification = verifyIR(ir, catalog, { runtimeGrants, requireRuntimeGrants: true });
   if (!verification.executable) {
-    throw new RuntimeError(
-      "R001_IR_REJECTED",
-      "Runtime verification rejected the workflow IR.",
-      verification.diagnostics,
-    );
+    throw new RuntimeError("R001_IR_REJECTED", "Runtime verification rejected the workflow IR.",
+      verification.diagnostics);
   }
-  if (!executionId) {
+  if (!isNonempty(executionId)) {
     throw new RuntimeError("R002_EXECUTION_ID", "executionId is required.");
   }
-  if (!journal) {
-    throw new RuntimeError("R003_JOURNAL", "A durable journal is required.");
+  if (!journal || typeof journal.find !== "function" || typeof journal.append !== "function"
+      || typeof journal.snapshot !== "function") {
+    throw new RuntimeError("R003_JOURNAL", "A journal is required.");
   }
 
-  const environment = { input: structuredClone(input) };
-
-  for (const step of ir.steps) {
-    if (step.kind === "observe") {
-      const structuralIdentity = `${executionId}/${step.structuralSite}`;
-      const committed = journal.find("ObservationCommitted", structuralIdentity);
-      if (committed) {
-        environment[step.bind] = committed.output;
-        continue;
-      }
-      const evaluatedInput = evaluate(step.input, environment);
-      let planned = journal.find("ObservationPlanned", structuralIdentity);
-      const isRecovery = Boolean(planned);
-      const recovery = catalog.operations[step.operation].recovery.mode;
-      if (!planned) {
-        planned = journal.append({
-          type: "ObservationPlanned",
-          structuralIdentity,
-          operation: step.operation,
-          input: evaluatedInput,
-          recovery,
-        });
-      } else if (
-        planned.operation !== step.operation
-        || planned.recovery !== recovery
-        || !isDeepStrictEqual(planned.input, evaluatedInput)
-      ) {
-        throw new RuntimeError(
-          "R202_OBSERVATION_PLAN_DRIFT",
-          `Observation plan for '${step.label}' changed after planning.`,
-        );
-      }
-      if (isRecovery && recovery !== "repeatable") {
-        throw new RuntimeError(
-          "R203_OBSERVATION_RECOVERY",
-          `Observation '${step.label}' cannot repeat automatically.`,
-          { recovery },
-        );
-      }
-      const handler = providerHandler(providers, step.operation);
-      const output = await handler(structuredClone(planned.input), {
-        executionId,
-        structuralIdentity,
-      });
-      journal.append({
-        type: "ObservationCommitted",
-        structuralIdentity,
-        operation: step.operation,
-        output,
-      });
-      environment[step.bind] = structuredClone(output);
-      continue;
-    }
-
-    if (step.kind === "validate") {
-      for (const [index, requirement] of step.requirements.entries()) {
-        if (evaluate(requirement, environment) !== true) {
-          throw new RuntimeError(
-            "R100_VALIDATION_FAILED",
-            `Validation '${step.bind}' failed requirement ${index + 1}.`,
-          );
-        }
-      }
-      environment[step.bind] = evaluate(step.value, environment);
-      continue;
-    }
-
-    if (step.kind === "action") {
-      await executeAction({
-        step,
-        catalog,
-        providers,
-        environment,
-        executionId,
-        journal,
-      });
-    }
+  const active = running.get(journal) ?? new Set();
+  if (active.has(executionId)) {
+    throw new RuntimeError("R005_IN_PROGRESS", "Execution is already running on this journal.");
   }
+  const input = request.input === undefined ? {} : structuredClone(request.input);
+  validateInput(ir.workflow.input, input);
+  /** @type {Values} */
+  const environment = Object.create(null);
+  environment.input = input;
+  const run = { executionId, journal, catalog, providers: { ...request.providers }, environment };
+  running.set(journal, active);
+  active.add(executionId);
+  try {
+    for (const step of ir.steps) {
+      switch (step.kind) {
+        case "observe":
+          environment[step.bind] = await observe(step, run);
+          break;
+        case "validate":
+          for (const [index, requirement] of step.requirements.entries()) {
+            if (evaluate(requirement, environment) !== true) {
+              throw new RuntimeError("R100_VALIDATION_FAILED",
+                `Validation '${step.bind}' failed requirement ${index + 1}.`);
+            }
+          }
+          environment[step.bind] = evaluate(step.value, environment);
+          break;
+        case "action":
+          await executeAction(step, run);
+          break;
+      }
+    }
 
-  return {
-    status: "completed",
-    executionId,
-    values: structuredClone(environment),
-    journal: journal.snapshot(),
-  };
+    return {
+      status: "completed",
+      executionId,
+      values: structuredClone(environment),
+      journal: journal.snapshot(),
+    };
+  } finally {
+    active.delete(executionId);
+  }
 }
 
-async function executeAction({
-  step,
-  catalog,
-  providers,
-  environment,
-  executionId,
-  journal,
-}) {
-  const structuralIdentity = `${executionId}/${step.structuralSite}`;
-  const completed = journal.find("ActionCompleted", structuralIdentity);
-  if (completed) return completed.output;
+/** @param {string} executionId @param {string} site */
+function siteIdentity(executionId, site) {
+  const id = executionId.replaceAll("%", "%25").replaceAll("/", "%2F");
+  return `${id}/${site}`;
+}
 
-  const evaluatedIdentity = evaluate(step.providerIdentity, environment);
-  const evaluatedInput = evaluate(step.input, environment);
-  let planned = journal.find("ActionPlanned", structuralIdentity);
-  const isRecovery = Boolean(planned);
+/** @param {ObservationStep} step @param {Run} run */
+async function observe(step, { catalog, providers, environment, executionId, journal }) {
+  const { operation, structuralSite } = step;
+  const structuralIdentity = siteIdentity(executionId, structuralSite);
+  const recovery = catalog.operations[operation].recovery.mode;
+  const input = evaluateRecord(step.input, environment);
+  const planned = journal.find("ObservationPlanned", structuralIdentity);
+  const committed = journal.find("ObservationCommitted", structuralIdentity);
+  if (planned && (planned.operation !== operation || planned.recovery !== recovery
+      || !isDeepStrictEqual(planned.input, input))) {
+    throw new RuntimeError("R202_OBSERVATION_PLAN_DRIFT",
+      `Observation plan for '${step.label}' changed after planning.`);
+  }
+  if (committed) {
+    if (!planned || committed.operation !== operation || !isValue(committed.output)) {
+      throw new RuntimeError("R003_JOURNAL", `Invalid committed observation '${step.label}'.`);
+    }
+    return committed.output;
+  }
+  if (planned && recovery !== "repeatable") {
+    throw new RuntimeError("R203_OBSERVATION_RECOVERY",
+      `Observation '${step.label}' cannot repeat automatically.`, { recovery });
+  }
 
+  const handler = providerHandler(providers, operation);
   if (!planned) {
-    planned = journal.append({
-      type: "ActionPlanned",
-      structuralIdentity,
-      operation: step.operation,
-      providerIdentity: evaluatedIdentity,
-      input: evaluatedInput,
-      recovery: step.recovery,
-    });
-  } else if (
-    planned.operation !== step.operation
-    || planned.recovery !== step.recovery
-  ) {
-    throw new RuntimeError(
-      "R204_ACTION_PLAN_DRIFT",
-      `Action plan for '${step.label}' changed after planning.`,
-    );
-  } else if (!isDeepStrictEqual(planned.providerIdentity, evaluatedIdentity)) {
-    throw new RuntimeError(
-      "R200_IDENTITY_DRIFT",
-      `Provider identity for '${step.label}' changed after planning.`,
-      {
-        planned: planned.providerIdentity,
-        evaluated: evaluatedIdentity,
-      },
-    );
-  } else if (!isDeepStrictEqual(planned.input, evaluatedInput)) {
-    throw new RuntimeError(
-      "R205_ACTION_INPUT_DRIFT",
-      `Action input for '${step.label}' changed after planning.`,
-      {
-        planned: planned.input,
-        evaluated: evaluatedInput,
-      },
-    );
+    journal.append({ type: "ObservationPlanned", structuralIdentity, operation, input, recovery });
   }
+  const output = structuredClone(await handler(structuredClone(planned ? planned.input : input),
+    { executionId, structuralIdentity }));
+  if (!isValue(output)) {
+    throw new RuntimeError("R301_PROVIDER_RESULT", `Invalid observation result from '${operation}'.`);
+  }
+  journal.append({ type: "ObservationCommitted", structuralIdentity, operation, output });
+  return output;
+}
 
-  if (isRecovery) {
-    if (step.recovery === "manual" || step.recovery === "unknown") {
-      throw new RuntimeError(
-        "R201_MANUAL_RECOVERY",
-        `Action '${step.label}' requires manual recovery.`,
-      );
+/** @param {ActionStep} step @param {Run} run */
+async function executeAction(step, { catalog, providers, environment, executionId, journal }) {
+  const { operation, recovery, structuralSite, label } = step;
+  const structuralIdentity = siteIdentity(executionId, structuralSite);
+  const recoveryOperation = catalog.operations[operation].recovery.operation;
+  const providerIdentity = evaluate(step.providerIdentity, environment);
+  const input = evaluateRecord(step.input, environment);
+  const planned = journal.find("ActionPlanned", structuralIdentity);
+  const completed = journal.find("ActionCompleted", structuralIdentity);
+  const identity = { structuralIdentity, operation, providerIdentity: planned ? planned.providerIdentity : providerIdentity };
+
+  if (planned) {
+    if (planned.operation !== operation || planned.recovery !== recovery) {
+      throw new RuntimeError("R204_ACTION_PLAN_DRIFT", `Action plan for '${label}' changed.`);
     }
-    if (step.recovery === "reconcile") {
-      const recoveryOperation = catalog.operations[step.operation].recovery.operation;
-      const reconcile = providerHandler(providers, recoveryOperation);
-      const recovered = await reconcile({
-        provider_identity: planned.providerIdentity,
-        structural_identity: structuralIdentity,
-        original_input: planned.input,
-      }, {
-        executionId,
-        structuralIdentity: `${structuralIdentity}/reconcile`,
-      });
-      if (recovered?.found) {
-        journal.append({
-          type: "ActionCompleted",
-          structuralIdentity,
-          operation: step.operation,
-          providerIdentity: planned.providerIdentity,
-          recovered: true,
-          output: recovered.result,
-        });
-        return recovered.result;
-      }
+    if (!isDeepStrictEqual(planned.providerIdentity, providerIdentity)) {
+      throw new RuntimeError("R200_IDENTITY_DRIFT", `Provider identity for '${label}' changed.`,
+        { planned: planned.providerIdentity, evaluated: providerIdentity });
+    }
+    if (!isDeepStrictEqual(planned.input, input)) {
+      throw new RuntimeError("R205_ACTION_INPUT_DRIFT", `Action input for '${label}' changed.`,
+        { planned: planned.input, evaluated: input });
+    }
+    if (planned.recoveryOperation !== recoveryOperation) {
+      throw new RuntimeError("R204_ACTION_PLAN_DRIFT", `Recovery operation for '${label}' changed.`);
+    }
+  }
+  if (completed) {
+    if (!planned || completed.operation !== operation
+        || !isDeepStrictEqual(completed.providerIdentity, providerIdentity)) {
+      throw new RuntimeError("R003_JOURNAL", `Invalid completed action '${label}'.`);
+    }
+    return;
+  }
+  if (planned && recovery === "manual") {
+    throw new RuntimeError("R201_MANUAL_RECOVERY", `Action '${label}' requires manual recovery.`);
+  }
+  if (planned && recoveryOperation) {
+    const reconcile = providerHandler(providers, recoveryOperation);
+    const recovered = await reconcile(structuredClone({
+      provider_identity: planned.providerIdentity,
+      structural_identity: structuralIdentity,
+      original_input: planned.input,
+    }), { executionId, structuralIdentity: `${structuralIdentity}/reconcile` });
+    if (!isRecord(recovered) || typeof recovered.found !== "boolean"
+        || (recovered.found ? recovered.result === undefined : Object.hasOwn(recovered, "result"))) {
+      throw new RuntimeError("R301_PROVIDER_RESULT", `Inconclusive reconciliation for '${label}'.`);
+    }
+    if (recovered.found) {
+      journal.append({ type: "ActionCompleted", ...identity, recovered: true, output: recovered.result });
+      return;
     }
   }
 
-  const handler = providerHandler(providers, step.operation);
+  const handler = providerHandler(providers, operation);
+  if (!planned) {
+    journal.append({ type: "ActionPlanned", ...identity, input, recovery, recoveryOperation });
+  }
+  let output;
   try {
-    const output = await handler(structuredClone(planned.input), {
-      executionId,
-      structuralIdentity,
-      providerIdentity: planned.providerIdentity,
+    output = await handler(structuredClone(planned ? planned.input : input), {
+      executionId, structuralIdentity, providerIdentity: structuredClone(identity.providerIdentity),
     });
-    journal.append({
-      type: "ActionCompleted",
-      structuralIdentity,
-      operation: step.operation,
-      providerIdentity: planned.providerIdentity,
-      recovered: false,
-      output,
-    });
-    return output;
   } catch (error) {
-    if (error instanceof OutcomeUnknownError) throw error;
-    journal.append({
-      type: "ActionFailed",
-      structuralIdentity,
-      operation: step.operation,
-      providerIdentity: planned.providerIdentity,
-      error: error.message,
-    });
+    if (!(error instanceof OutcomeUnknownError)) {
+      journal.append({ type: "ActionFailed", ...identity,
+        error: error instanceof Error ? error.message : String(error) });
+    }
     throw error;
   }
+  journal.append({ type: "ActionCompleted", ...identity, recovered: false, output });
 }
 
+/** @param {Providers} providers @param {string} operation */
 function providerHandler(providers, operation) {
   const handler = providers[operation];
-  if (typeof handler !== "function") {
-    throw new RuntimeError(
-      "R300_PROVIDER_UNAVAILABLE",
-      `No trusted host implementation exists for '${operation}'.`,
-    );
+  if (!Object.hasOwn(providers, operation) || typeof handler !== "function") {
+    throw new RuntimeError("R300_PROVIDER_UNAVAILABLE",
+      `No trusted host implementation exists for '${operation}'.`);
   }
   return handler;
 }

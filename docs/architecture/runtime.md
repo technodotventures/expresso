@@ -29,18 +29,18 @@ At load:
 
 1. Validate IR structure.
 2. Re-run semantic checks.
-3. compare required operations with host grants.
+3. Compare required operations with host grants.
 4. Reject blockers and errors.
 
 At runtime:
 
 1. Bind durable workflow input.
 2. Replay or commit observations.
-3. execute deterministic requirements.
-4. evaluate and freeze action identities and input in `ActionPlanned`.
-5. dispatch through a trusted provider handler.
-6. append completion, failure, or leave the plan pending on unknown outcome.
-7. on resume, recover from the frozen plan.
+3. Execute deterministic requirements.
+4. Evaluate and freeze action identities and input in `ActionPlanned`.
+5. Dispatch through a trusted provider handler.
+6. Append completion, failure, or leave the plan pending on unknown outcome.
+7. On resume, recover from the frozen plan.
 
 ## Journal state machine
 
@@ -56,7 +56,11 @@ Action
 ```
 
 Planning occurs before dispatch. Observation input and recovery, plus action
-provider identity, input, and recovery, are immutable.
+provider identity, input, recovery mode and lookup operation, are immutable.
+The runtime rechecks plans even for committed observations and completed actions.
+Keep the plans with their results when persisting or restoring a journal.
+The runtime rejects overlapping attempts for the same journal object and execution
+ID. Multi-process hosts must enforce exclusive ownership in durable storage.
 
 The in-memory journal is deterministic and testable but not crash-safe. A
 production journal needs transactional append, durability, integrity controls,
@@ -68,7 +72,8 @@ For a pending action:
 
 - `idempotent_retry` redispatches the frozen plan with identical identities;
 - `reconcile` calls the catalog's observation and records a recovered
-  completion when found;
+  completion for `{ found: true, result }`. Only `{ found: false }` permits
+  redispatch. An inconclusive reply leaves the plan pending;
 - `manual` stops;
 - `unknown` never reaches execution because load verification blocks it.
 

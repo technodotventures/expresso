@@ -65,8 +65,11 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 |---|---|
 | `R001_IR_REJECTED` | Runtime verifier rejected IR |
 | `R002_EXECUTION_ID` | Durable execution ID missing |
-| `R003_JOURNAL` | Journal missing |
-| `R100_VALIDATION_FAILED` | Deterministic requirement returned false |
+| `R003_JOURNAL` | Missing or inconsistent journal |
+| `R004_INPUT` | Workflow input violates the declared schema |
+| `R005_IN_PROGRESS` | Concurrent run on the same journal and execution ID |
+| `R100_VALIDATION_FAILED` | Requirement failed or comparison types differed |
+| `R101_REFERENCE` | Reference does not resolve to an own field |
 | `R200_IDENTITY_DRIFT` | Provider identity differs from frozen plan |
 | `R201_MANUAL_RECOVERY` | Pending action requires an operator |
 | `R202_OBSERVATION_PLAN_DRIFT` | Observation operation, recovery, or input differs from its frozen plan |
@@ -74,6 +77,7 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 | `R204_ACTION_PLAN_DRIFT` | Action operation or recovery differs from its frozen plan |
 | `R205_ACTION_INPUT_DRIFT` | Action input differs from its frozen plan |
 | `R300_PROVIDER_UNAVAILABLE` | Trusted host has no implementation |
+| `R301_PROVIDER_RESULT` | Invalid observation or inconclusive reconciliation |
 | `R_OUTCOME_UNKNOWN` | Dispatch may have completed; recover on resume |
 
 Changing the meaning of a published code requires an ADR or a new code. Wording
