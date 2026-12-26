@@ -58,3 +58,46 @@ test("rejects invalid rounds, duplicate tasks and missing fixture inputs", async
   delete loaded.tasks[0].attemptFiles;
   await assert.rejects(runExperiment({ ...loaded, adapter }), /attemptFiles/);
 });
+
+test("stops on missing provider evidence even if an adapter guesses a stronger mode", async () => {
+  const { source, catalog } = await foundation();
+  const directory = await mkdtemp(resolve(tmpdir(), "expresso-blocked-"));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  catalog.operations["payments.refund"].recovery = {
+    mode: "unknown", evidence: { level: "unknown", source: "No evidence" },
+  };
+  Object.assign(catalog.operations["ai.propose_refund"], {
+    capability: { credentials: "omit-this" }, providerIdentity: { field: "omit-this" },
+  });
+  await Bun.write(resolve(directory, "providers.json"), JSON.stringify(catalog));
+  const report = await runExperiment({
+    tasksDirectory: directory,
+    tasks: [{ id: "unknown", surface: "expresso", prompt: "Refund", catalog: "providers.json" }],
+    adapter: {
+      name: "fixture",
+      generate(request) {
+        assert.doesNotMatch(JSON.stringify(request.catalog), /omit-this/);
+        return source;
+      },
+    },
+  });
+  assert.equal(report.results[0].status, "blocked");
+  assert.equal(report.results[0].rounds.length, 1);
+  assert.deepEqual(report.results[0].rounds[0].diagnosticCodes, ["E205", "B206"]);
+});
+
+test("allows repair when the authoritative catalog supplies a known mode", async () => {
+  const { source } = await foundation();
+  const loaded = await loadTasks("experiments/tasks.json");
+  const report = await runExperiment({
+    ...loaded,
+    adapter: {
+      name: "fixture",
+      generate({ attempt }) {
+        return attempt === 1 ? source.replace("recovery reconcile", "recovery unknown") : source;
+      },
+    },
+  });
+  assert.equal(report.results[0].status, "verified");
+  assert.deepEqual(report.results[0].rounds[0].diagnosticCodes, ["E205"]);
+});

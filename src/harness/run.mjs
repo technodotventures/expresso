@@ -68,10 +68,9 @@ export async function runExperiment({
 
     for (let attempt = 1; attempt <= maxRounds; attempt += 1) {
       const generated = await adapter.generate(structuredClone({ task, attempt, diagnostics, catalog: facts }));
-      const source = typeof generated === "string" ? generated : generated.source;
-      const modelMetadata = typeof generated === "string"
-        ? undefined
-        : generated.metadata;
+      const source = typeof generated === "string" ? generated : generated?.source;
+      if (typeof source !== "string") throw new Error("Adapter must supply a workflow source string.");
+      const modelMetadata = typeof generated === "string" ? undefined : generated.metadata;
       const parsed = parse(source);
       const checked = parsed.ast
         ? verifyProgram(parsed.ast, catalog)
@@ -83,9 +82,9 @@ export async function runExperiment({
         executable: checked.executable,
         diagnosticCodes: diagnostics.map((item) => item.code),
         diagnostics,
-        ...(modelMetadata ? { modelMetadata } : {}),
+        ...(modelMetadata !== undefined && { modelMetadata: structuredClone(modelMetadata) }),
       });
-      if (checked.ok) {
+      if (checked.ok || diagnostics.some(item => item.code === "B206")) {
         status = checked.executable ? "verified" : "blocked";
         break;
       }
@@ -118,12 +117,14 @@ function catalogForAuthoring(catalog) {
         name,
         {
           kind: operation.kind,
-          capability: operation.capability,
-          providerIdentity: operation.providerIdentity && {
-            field: operation.providerIdentity.field,
-            source: operation.providerIdentity.source,
-            transmittedAs: operation.providerIdentity.transmittedAs,
-          },
+          ...(operation.kind === "action" && operation.providerIdentity && {
+            capability: operation.capability,
+            providerIdentity: {
+              field: operation.providerIdentity.field,
+              source: operation.providerIdentity.source,
+              transmittedAs: operation.providerIdentity.transmittedAs,
+            },
+          }),
           recovery: {
             mode: operation.recovery.mode,
             operation: operation.recovery.operation,

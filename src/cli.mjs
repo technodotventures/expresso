@@ -113,6 +113,10 @@ async function compileCommand() {
 async function experimentCommand() {
   const flags = options(args, ["model-command", "max-rounds", "out"]);
   const file = singleFile(flags.positional, "experiment");
+  const rounds = flags["max-rounds"];
+  if (rounds !== undefined && !/^[0-9]+$/.test(rounds)) {
+    throw new Error("--max-rounds must be a positive decimal integer.");
+  }
   const suite = await loadTasks(file);
   const modelCommand = flags["model-command"];
   if (flags.out) {
@@ -131,7 +135,7 @@ async function experimentCommand() {
   const result = await runExperiment({
     ...suite,
     adapter: modelCommand ? commandAdapter(modelCommand) : fixtureAdapter(suite.tasksDirectory),
-    maxRounds: flags["max-rounds"] === undefined ? undefined : Number(flags["max-rounds"]),
+    maxRounds: rounds === undefined ? undefined : Number(rounds),
   });
   if (flags.out) {
     await save(flags.out, result);

@@ -159,3 +159,11 @@ test("experiment protects suites, catalogs and fixture inputs from output collis
   await runScript([cli, "experiment", "suite.json", "--out", "result.json"], project);
   assert.equal((await Bun.file(resolve(project, "result.json")).json()).totals.verified, 1);
 });
+
+test("requires decimal round counts before starting an experiment", async () => {
+  for (const count of ["1e2", "0x10", "2.0", "0", "9007199254740992"]) {
+    const result = await runScript([cli, "experiment", "experiments/tasks.json", "--max-rounds", count],
+      undefined, 1);
+    assert.match(result.stderr, /--max-rounds must be a positive/);
+  }
+});

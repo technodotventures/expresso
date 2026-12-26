@@ -937,7 +937,7 @@ function verifyProgram(ast, catalog) {
         }
       });
     }
-    if (statement.recovery === "unknown" || operation?.recovery.mode === "unknown") {
+    if (operation?.recovery.mode === "unknown") {
       add({
         code: "B206",
         severity: "blocker",
