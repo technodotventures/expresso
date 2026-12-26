@@ -216,3 +216,23 @@ test("treats --json after an option terminator as a filename on errors", async (
   assert.equal(stdout, "");
   assert.match(stderr, /ERROR:/);
 });
+
+test("requires file paths for workflows, explicit catalogs, experiment suites and fixtures", async () => {
+  for (const args of [
+    ["check", "examples/refund.expresso/"],
+    ["compile", "examples/refund.expresso", "--catalog", "providers/catalog.json/."],
+    ["experiment", "experiments/tasks.json/"],
+  ]) {
+    const result = await runScript([cli, ...args], undefined, 1);
+    assert.match(result.stderr, /Expected an input file/);
+  }
+  const project = await mkdtemp(resolve(tmpdir(), "expresso-fixtures-"));
+  onTestFinished(() => rm(project, { recursive: true, force: true }));
+  const suite = [{ id: "a", surface: "expresso", prompt: "test", catalog: resolve("providers/catalog.json"),
+    attemptFiles: ["missing.expresso"] }];
+  await Bun.write(resolve(project, "tasks.json"), JSON.stringify(suite));
+  const collision = await runScript([cli, "experiment", "tasks.json", "--model-command", "unused-command",
+    "--out", "missing.expresso"], project, 1);
+  assert.match(collision.stderr, /overwrite input file/);
+  assert.deepEqual(await readdir(project), ["tasks.json"]);
+});

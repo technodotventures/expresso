@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { filePath } from "../core/files.mjs";
 import { isNonempty, isRecord } from "../language/grammar.mjs";
 
 /** @import { Adapter } from "./run.mjs" */
@@ -16,7 +16,7 @@ export function fixtureAdapter(tasksDirectory) {
       if (!isNonempty(file)) {
         throw new Error(`Task '${task.id}' requires a nonempty attemptFiles list.`);
       }
-      return Bun.file(resolve(tasksDirectory, file)).text();
+      return Bun.file(filePath(file, tasksDirectory)).text();
     },
   };
 }

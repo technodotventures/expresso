@@ -1,4 +1,5 @@
-import { dirname, resolve } from "node:path";
+import { dirname } from "node:path";
+import { filePath } from "../core/files.mjs";
 import { isNonempty, isRecord } from "../language/grammar.mjs";
 import { loadCatalog } from "../providers/catalog.mjs";
 import { checkSource } from "../verifier/source-verifier.mjs";
@@ -33,9 +34,10 @@ function validateTasks(tasks) {
 
 /** @param {string} path */
 export async function loadTasks(path) {
-  const tasks = await Bun.file(path).json();
+  const file = filePath(path);
+  const tasks = await Bun.file(file).json();
   validateTasks(tasks);
-  return { tasks, tasksDirectory: dirname(resolve(path)) };
+  return { tasks, tasksDirectory: dirname(file) };
 }
 
 /** @param {Task[]} tasks @param {string} directory */
@@ -46,7 +48,7 @@ async function prepareTasks(tasks, directory) {
   return Promise.all(tasks.map(async ({ id, surface, prompt, catalog, attemptFiles }) => {
     if (surface !== "expresso") return { id, surface };
     const task = { id, surface, prompt, catalog, attemptFiles: attemptFiles?.slice() };
-    const path = resolve(directory, catalog);
+    const path = filePath(catalog, directory);
     const loading = catalogs.get(path) ?? loadCatalog(path);
     catalogs.set(path, loading);
     return { id, surface, task, contract: await loading };

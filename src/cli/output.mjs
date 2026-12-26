@@ -1,5 +1,6 @@
 import { access, constants, lstat, mkdir, open, rename, stat, unlink } from "node:fs/promises";
-import { basename, dirname, resolve, sep } from "node:path";
+import { dirname, resolve } from "node:path";
+import { filePath } from "../core/files.mjs";
 
 /** @param {string} path */
 async function fileInfo(path, follow = true) {
@@ -13,11 +14,8 @@ async function fileInfo(path, follow = true) {
 
 /** @param {string} output @param {string[]} inputs */
 export async function protectInputs(output, inputs) {
-  const name = basename(output);
-  if (!name || name === "." || name === ".." || output.endsWith("/") || output.endsWith(sep)) {
-    throw new Error(`Expected an output file at '${output}'.`);
-  }
-  const path = resolve(output);
+  const path = filePath(output, ".", "output");
+  if (inputs.includes(path)) throw new Error(`Refusing to overwrite input file '${path}'.`);
   const target = await fileInfo(path, false);
   if (!target) return { path, mode: 0o600 };
   if (target.isSymbolicLink()) throw new Error(`Refusing to replace output symlink '${output}'.`);

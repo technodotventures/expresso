@@ -2,6 +2,7 @@ import { lstat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import bundled from "../../providers/catalog.json" with { type: "json" };
 import { diagnostic, formatDiagnostic, resultFromDiagnostics } from "../core/diagnostics.mjs";
+import { filePath } from "../core/files.mjs";
 import { CatalogError, loadCatalog } from "../providers/catalog.mjs";
 import { checkSource } from "../verifier/source-verifier.mjs";
 
@@ -48,12 +49,12 @@ export function options(args, allowed = []) {
 /** @param {string[]} positional @param {string} command */
 export function singleFile(positional, command) {
   if (positional.length !== 1 || !positional[0]) throw new Error(`${command} requires exactly one file.`);
-  return resolve(positional[0]);
+  return filePath(positional[0]);
 }
 
 /** @param {string} file @param {string} [requested] */
 export async function catalogPath(file, requested) {
-  if (requested) return resolve(requested);
+  if (requested) return filePath(requested);
   for (const path of new Set([resolve(dirname(file), "providers.json"), resolve("expresso/providers.json")])) {
     try {
       await lstat(path);

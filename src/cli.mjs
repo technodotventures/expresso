@@ -6,6 +6,7 @@ import metadata from "../package.json" with { type: "json" };
 import { catalogPath, checkCommand, emitResult, jsonRequested, options, readWorkflow, reportError, singleFile } from "./cli/check.mjs";
 import { demoCommand } from "./cli/demo.mjs";
 import { protectInputs, save } from "./cli/output.mjs";
+import { filePath } from "./core/files.mjs";
 import { formatDiagnostic } from "./core/diagnostics.mjs";
 import { compileSource } from "./compiler/compile.mjs";
 import { commandAdapter, fixtureAdapter } from "./harness/adapters.mjs";
@@ -121,8 +122,8 @@ async function experimentCommand() {
     if (executable) inputs.push(executable);
     for (const task of suite.tasks) {
       if (task.surface !== "expresso") continue;
-      inputs.push(resolve(suite.tasksDirectory, task.catalog));
-      for (const path of task.attemptFiles ?? []) inputs.push(resolve(suite.tasksDirectory, path));
+      inputs.push(filePath(task.catalog, suite.tasksDirectory));
+      for (const path of task.attemptFiles ?? []) inputs.push(filePath(path, suite.tasksDirectory));
     }
     await protectInputs(flags.out, inputs);
   }
