@@ -8,6 +8,7 @@ const bundle = await Bun.build({
   root,
   entrypoints: [resolve(root, "scripts/plugin-entry.mjs")],
   target: "bun",
+  minify: { whitespace: true, identifiers: true },
 });
 if (!bundle.success) throw new AggregateError(bundle.logs, "Could not bundle the authoring checker.");
 
