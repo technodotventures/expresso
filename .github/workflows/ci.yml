@@ -9,28 +9,21 @@ permissions:
 
 jobs:
   test:
-    name: Bun on ${{ matrix.os }}
+    name: ${{ matrix.host }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: oven-sh/setup-bun@v2.2.0
-      - run: bun ci --ignore-scripts
-      - run: bun run verify
-
-  node-host:
-    name: Node ${{ matrix.node }} on ubuntu-latest
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [22, 24]
+        include:
+          - { host: Bun, os: ubuntu-latest }
+          - { host: Bun, os: macos-latest }
+          - { host: Bun, os: windows-latest }
+          - { host: Node 22, os: ubuntu-latest, node: 22 }
+          - { host: Node 24, os: ubuntu-latest, node: 24 }
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
+        if: matrix.node
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -38,6 +31,7 @@ jobs:
       - run: bun ci --ignore-scripts
       - run: bun run verify
       - name: Verify a Node host can consume the Bun CLI recovery trace
+        if: matrix.node
         run: |
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
