@@ -1,5 +1,6 @@
 import { RuntimeError, snapshot } from "./errors.mjs";
 import { isValue } from "./expressions.mjs";
+import { isJsonData } from "../language/grammar.mjs";
 
 /** @import { ActionStep, ObservationStep } from "../compiler/compile.mjs" */
 /** @import { Catalog } from "../providers/catalog.mjs" */
@@ -15,8 +16,16 @@ import { isValue } from "./expressions.mjs";
  */
 
 /** @param {unknown} value @param {string} operation */
+export function providerData(value, operation) {
+  // Check before cloning. A clone can drop extra fields on an inconclusive lookup.
+  const message = `Unserializable result from '${operation}'.`;
+  if (!isJsonData(value)) throw new RuntimeError("R301_PROVIDER_RESULT", message);
+  return snapshot(value, "R301_PROVIDER_RESULT", message);
+}
+
+/** @param {unknown} value @param {string} operation */
 export function providerOutput(value, operation) {
-  const output = snapshot(value, "R301_PROVIDER_RESULT", `Unserializable result from '${operation}'.`);
+  const output = providerData(value, operation);
   if (!isValue(output)) {
     throw new RuntimeError("R301_PROVIDER_RESULT", `Invalid result from '${operation}'.`);
   }

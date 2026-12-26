@@ -103,7 +103,12 @@ test("reconciles a structured provider identity by value", async () => {
 test("requires an explicit reconciliation answer before redispatch", async () => {
   const { request, synthetic } = await pendingRefund();
   for (const invalid of [null, {}, { found: "false" }, { found: true }, { found: true, result: null },
-    { found: true, result: () => true }, { found: false, result: {} }, { found: false, error: "timeout" }]) {
+    { found: true, result: () => true }, { found: false, result: {} }, { found: false, error: "timeout" },
+    Object.defineProperty({ found: false }, "error", { value: "timeout" }),
+    { found: false, [Symbol("error")]: "timeout" },
+    { get found() { return false; } },
+    new class { found = false; get error() { return "unavailable"; } }(),
+  ]) {
     request.providers["payments.lookup_refund"] = () => invalid;
     await assert.rejects(execute(request), error => error instanceof OutcomeUnknownError
       && error.cause instanceof RuntimeError && error.cause.code === "R301_PROVIDER_RESULT");

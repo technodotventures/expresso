@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { isNonempty, isRecord } from "../language/grammar.mjs";
-import { OutcomeUnknownError, RuntimeError, snapshot } from "./errors.mjs";
+import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
 import { evaluate, evaluateRecord, isValue } from "./expressions.mjs";
 import { appendEvent, checkExecution } from "./journal.mjs";
-import { providerHandler, providerOutput, recoveryFor } from "./providers.mjs";
+import { providerData, providerHandler, providerOutput, recoveryFor } from "./providers.mjs";
 
 /** @import { ActionStep } from "../compiler/compile.mjs" */
 /** @import { Journal } from "./journal.mjs" */
@@ -58,16 +58,17 @@ export async function executeAction(step, run) {
         structural_identity: structuralIdentity,
         original_input: planned.input,
       }), { executionId, structuralIdentity: `${structuralIdentity}/reconcile` });
-      recovered = snapshot(response, "R301_PROVIDER_RESULT", `Unserializable result from '${recoveryOperation}'.`);
+      recovered = providerData(response, recoveryOperation);
     } catch (cause) {
       throw await unknown(`Reconciliation '${recoveryOperation}' did not establish the action's outcome.`, cause);
     }
-    if (isRecord(recovered) && recovered.found === true && isValue(recovered.result)
-        && Object.keys(recovered).length === 2) {
-      await complete(recovered.result, true);
+    const reply = isRecord(recovered) && Object.hasOwn(recovered, "found") ? recovered : null;
+    if (reply?.found === true && Object.hasOwn(reply, "result") && isValue(reply.result)
+        && Object.keys(reply).length === 2) {
+      await complete(reply.result, true);
       return;
     }
-    if (!isRecord(recovered) || recovered.found !== false || Object.keys(recovered).length !== 1) {
+    if (reply?.found !== false || Object.keys(reply).length !== 1) {
       const reason = isRecord(recovered) && isNonempty(recovered.reason) ? recovered.reason
         : `Reconciliation '${recoveryOperation}' returned no authoritative outcome.`;
       throw await unknown(reason, new RuntimeError("R301_PROVIDER_RESULT", reason));
@@ -84,7 +85,8 @@ export async function executeAction(step, run) {
   unplanned.length = 0;
   const handler = providerHandler(providers, operation);
   if (!planned) {
-    await appendEvent(journal, { type: "ActionPlanned", ...identity, input, recovery, recoveryOperation,
+    await appendEvent(journal, { type: "ActionPlanned", ...identity, input, recovery,
+      ...(recoveryOperation && { recoveryOperation }),
       executionHash: run.hash });
   }
   await dispatch();
