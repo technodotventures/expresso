@@ -2,7 +2,7 @@ import { lstat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import bundled from "../../providers/catalog.json" with { type: "json" };
 import { diagnostic, formatDiagnostic, resultFromDiagnostics } from "../core/diagnostics.mjs";
-import { filePath } from "../core/files.mjs";
+import { filePath, readText } from "../core/files.mjs";
 import { CatalogError, loadCatalog } from "../providers/catalog.mjs";
 import { checkSource } from "../verifier/source-verifier.mjs";
 
@@ -68,7 +68,7 @@ export async function catalogPath(file, requested) {
 
 /** @param {string} file @param {string | null} [path] */
 export async function readWorkflow(file, path) {
-  const source = await Bun.file(file).text();
+  const source = await readText(file);
   const catalog = path ? await loadCatalog(path) : /** @type {Catalog} */ (bundled);
   return { source, catalog };
 }

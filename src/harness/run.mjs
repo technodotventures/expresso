@@ -1,5 +1,5 @@
 import { dirname } from "node:path";
-import { filePath } from "../core/files.mjs";
+import { filePath, readText } from "../core/files.mjs";
 import { isJsonData, isRecord } from "../core/data.mjs";
 import { isNonempty } from "../language/grammar.mjs";
 import { loadCatalog } from "../providers/catalog.mjs";
@@ -38,7 +38,7 @@ function validateTasks(tasks) {
 /** @param {string} path */
 export async function loadTasks(path) {
   const file = filePath(path);
-  const tasks = await Bun.file(file).json();
+  const tasks = JSON.parse(await readText(file));
   validateTasks(tasks);
   return { tasks, tasksDirectory: dirname(file) };
 }

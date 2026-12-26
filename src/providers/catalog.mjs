@@ -1,5 +1,6 @@
 import { diagnostic, resultFromDiagnostics } from "../core/diagnostics.mjs";
 import { isJsonData, isRecord } from "../core/data.mjs";
+import { decodeUtf8 } from "../core/files.mjs";
 import { isIdentifier, isNonempty, isPath } from "../language/grammar.mjs";
 
 /** @import { Diagnostic } from "../core/diagnostics.mjs" */
@@ -28,13 +29,13 @@ export class CatalogError extends Error {
 
 /** @param {string | URL} path @returns {Promise<Catalog>} */
 export async function loadCatalog(path) {
-  const text = await Bun.file(path).text();
+  const bytes = await Bun.file(path).bytes();
   let catalog;
   try {
-    catalog = JSON.parse(text);
+    catalog = JSON.parse(decodeUtf8(bytes));
   } catch {
     throw new CatalogError(path, [diagnostic({
-      code: "C001", message: "Provider catalog must be valid JSON.",
+      code: "C001", message: "Provider catalog must be valid UTF-8 JSON.",
       repair: "Supply a JSON object containing catalogVersion and operations.",
     })]);
   }

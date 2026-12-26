@@ -1,4 +1,4 @@
-import { filePath } from "../core/files.mjs";
+import { decodeUtf8, filePath, readText } from "../core/files.mjs";
 import { isRecord } from "../core/data.mjs";
 import { isNonempty } from "../language/grammar.mjs";
 
@@ -17,7 +17,7 @@ export function fixtureAdapter(tasksDirectory) {
       if (!isNonempty(file)) {
         throw new Error(`Task '${task.id}' requires a nonempty attemptFiles list.`);
       }
-      return Bun.file(filePath(file, tasksDirectory)).text();
+      return readText(filePath(file, tasksDirectory));
     },
   };
 }
@@ -42,17 +42,16 @@ export function commandAdapter(command) {
       if (stdout.length + stderr.length > maxOutput) {
         throw new Error("Model command exceeded the 4 MiB output limit.");
       }
-      const decoder = new TextDecoder();
       if (code !== 0) {
-        const preview = decoder.decode(stderr.subarray(0, maxErrorPreview)).trim();
+        const preview = new TextDecoder().decode(stderr.subarray(0, maxErrorPreview)).trim();
         const suffix = stderr.length > maxErrorPreview ? "…" : "";
         throw new Error(`Model command exited ${code}${preview ? ": " + preview + suffix : ""}`);
       }
       let response;
       try {
-        response = JSON.parse(decoder.decode(stdout));
+        response = JSON.parse(decodeUtf8(stdout));
       } catch {
-        throw new Error("Model command returned invalid JSON.");
+        throw new Error("Model command returned invalid JSON. Expected UTF-8.");
       }
       if (!isRecord(response) || typeof response.source !== "string") {
         throw new Error("Model command must return JSON containing a source string.");

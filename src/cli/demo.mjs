@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { compileSource } from "../compiler/compile.mjs";
+import { readText } from "../core/files.mjs";
 import { execute } from "../runtime/execute.mjs";
 import { OutcomeUnknownError } from "../runtime/errors.mjs";
 import { MemoryJournal } from "../runtime/journal.mjs";
@@ -28,7 +29,7 @@ export async function demoCommand(args) {
     emitResult(compiled, file, json);
     return;
   }
-  const input = await Bun.file(`${base}.input.json`).json();
+  const input = JSON.parse(await readText(`${base}.input.json`));
   const synthetic = createSyntheticProviders({
     failAfterRefundOnce: true,
     proposal: { amount: customer ? 48 : 250, customer_id: input.customer_id, reason: "duplicate charge" },

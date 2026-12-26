@@ -155,6 +155,32 @@ test("compile writes raw IR, reports JSON diagnostics and protects inputs", asyn
   assert.equal(JSON.parse(invalid.stdout).diagnostics[0].code, "C001");
 });
 
+test("malformed UTF-8 cannot silently change an action label or catalog", async () => {
+  const project = await mkdtemp(resolve(tmpdir(), "expresso-utf8-"));
+  onTestFinished(() => rm(project, { recursive: true, force: true }));
+  await runScript([cli, "init"], project);
+  const file = resolve(project, "expresso/refund.expresso");
+  const catalog = resolve(project, "expresso/providers.json");
+  const source = await Bun.file(file).text();
+  const args = [cli, "compile", file, "--json", "--out", "workflow.json"];
+  for (const [path, marker] of new Map([[file, "issue-refund"], [catalog, "Local synthetic"]])) {
+    const bytes = Buffer.from(await Bun.file(path).bytes());
+    const index = bytes.indexOf(marker);
+    assert.ok(index >= 0);
+    bytes[index] = 0xff;
+    await Bun.write(path, bytes);
+    const result = await runScript(args, project, 1);
+    const [error] = JSON.parse(result.stdout).diagnostics;
+    assert.equal(error.code, path === file ? "CLI001" : "C001");
+    assert.match(error.message, /UTF-8/);
+    assert.equal(await Bun.file(resolve(project, "workflow.json")).exists(), false);
+    if (path === file) {
+      await Bun.write(file, source.replace("issue-refund", "返金-\uFFFD"));
+      await runScript([cli, "check", file], project);
+    }
+  }
+});
+
 test("experiment protects suites, catalogs and fixture inputs from output collisions", async () => {
   const project = await mkdtemp(resolve(tmpdir(), "expresso-experiment-output-"));
   onTestFinished(() => rm(project, { recursive: true, force: true }));
