@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { RuntimeError } from "./errors.mjs";
+import { RuntimeError, snapshot } from "./errors.mjs";
 
 /** @import { Step } from "../compiler/compile.mjs" */
 /** @import { Values } from "./expressions.mjs" */
@@ -53,13 +53,14 @@ function invalidHistory() {
 export async function readHistory(journal, executionId, steps) {
   const events = await journal.snapshot();
   if (!Array.isArray(events)) invalidHistory();
-  const entries = events.filter(entry => {
+  const selected = events.filter(entry => {
     if (typeof entry?.structuralIdentity !== "string") invalidHistory();
     // Execution IDs may include slashes, and labels may contain further site markers.
     const owner = /^(.+?)\/[A-Za-z_][A-Za-z0-9_-]*\/(?:action|observe):/s.exec(entry.structuralIdentity);
     if (!owner) invalidHistory();
     return owner[1] === executionId;
   });
+  const entries = snapshot(selected, "R003_JOURNAL", "Journal entries must be serializable.");
   const ordered = steps.filter(step => step.kind !== "validate");
   /** @type {Map<string, Site>} */
   const sites = new Map();

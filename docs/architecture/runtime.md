@@ -79,8 +79,9 @@ both the action and its lookup. For a pending action:
 
 - `idempotent_retry` redispatches the frozen plan with identical identities;
 - `reconcile` calls the catalog's observation and records a recovered
-  completion for `{ found: true, result }`. Only `{ found: false }` permits
-  redispatch. An inconclusive reply leaves the plan pending;
+  completion for `{ found: true, result }` with a non-null receipt.
+  Only `{ found: false }` permits redispatch. Extra fields, including errors,
+  make the reply inconclusive and leave the plan pending;
 - `manual` stops;
 - `unknown` never reaches execution because load verification blocks it.
 

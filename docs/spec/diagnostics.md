@@ -83,7 +83,7 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 | `R204_ACTION_PLAN_DRIFT` | Action operation or recovery differs from its frozen plan |
 | `R205_ACTION_INPUT_DRIFT` | Action input differs from its frozen plan |
 | `R300_PROVIDER_UNAVAILABLE` | Trusted host has no implementation |
-| `R301_PROVIDER_RESULT` | Invalid observation or inconclusive reconciliation |
+| `R301_PROVIDER_RESULT` | Invalid provider result or inconclusive reconciliation |
 | `R302_IDENTITY_CONFLICT` | Synthetic provider identity already used with different input |
 | `R_OUTCOME_UNKNOWN` | Dispatch may have completed; recover on resume |
 

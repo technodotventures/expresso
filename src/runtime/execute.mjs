@@ -3,7 +3,7 @@ import { isNonempty, isRecord } from "../language/grammar.mjs";
 import { verifyIR } from "../verifier/ir-verifier.mjs";
 import { readHistory } from "./journal.mjs";
 import { evaluate, evaluateRecord, isValue, validateInput } from "./expressions.mjs";
-import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
+import { OutcomeUnknownError, RuntimeError, snapshot } from "./errors.mjs";
 
 export { OutcomeUnknownError, RuntimeError };
 
@@ -26,7 +26,8 @@ const running = new WeakMap();
 export async function execute(request) {
   const { executionId, journal, runtimeGrants } = request;
   // Verify the same snapshot that will run after asynchronous provider calls.
-  const { ir, catalog } = structuredClone({ ir: request.ir, catalog: request.catalog });
+  const { ir, catalog } = snapshot({ ir: request.ir, catalog: request.catalog },
+    "R001_IR_REJECTED", "Workflow IR and catalog must contain only serializable data.");
   const verification = verifyIR(ir, catalog, { runtimeGrants, requireRuntimeGrants: true });
   if (!verification.executable) {
     throw new RuntimeError("R001_IR_REJECTED", "Runtime verification rejected the workflow IR.",
@@ -45,7 +46,8 @@ export async function execute(request) {
   if (active.has(executionId)) {
     throw new RuntimeError("R005_IN_PROGRESS", "Execution is already running on this journal.");
   }
-  const input = request.input === undefined ? {} : structuredClone(request.input);
+  const input = request.input === undefined ? {} :
+    snapshot(request.input, "R004_INPUT", "Workflow input must contain only serializable data.");
   validateInput(ir.workflow.input, input);
   /** @type {Values} */
   const environment = Object.create(null);
@@ -119,8 +121,8 @@ async function observe(step, { catalog, providers, environment, executionId, jou
   if (!planned) {
     await journal.append({ type: "ObservationPlanned", structuralIdentity, operation, input, recovery });
   }
-  const output = structuredClone(await handler(structuredClone(frozenInput),
-    { executionId, structuralIdentity }));
+  const result = await handler(structuredClone(frozenInput), { executionId, structuralIdentity });
+  const output = providerOutput(result, operation);
   if (!isValue(output)) {
     throw new RuntimeError("R301_PROVIDER_RESULT", `Invalid observation result from '${operation}'.`);
   }
@@ -163,18 +165,19 @@ async function executeAction(step, { catalog, providers, environment, executionI
   }
   if (planned && recoveryOperation) {
     const reconcile = providerHandler(providers, recoveryOperation);
-    const recovered = await reconcile(structuredClone({
+    const response = await reconcile(structuredClone({
       provider_identity: planned.providerIdentity,
       structural_identity: structuralIdentity,
       original_input: planned.input,
     }), { executionId, structuralIdentity: `${structuralIdentity}/reconcile` });
-    if (!isRecord(recovered) || typeof recovered.found !== "boolean"
-        || (recovered.found ? recovered.result === undefined : Object.hasOwn(recovered, "result"))) {
-      throw new RuntimeError("R301_PROVIDER_RESULT", `Inconclusive reconciliation for '${label}'.`);
-    }
-    if (recovered.found) {
+    const recovered = providerOutput(response, recoveryOperation);
+    if (isRecord(recovered) && recovered.found === true && recovered.result != null
+        && Object.keys(recovered).length === 2) {
       await journal.append({ type: "ActionCompleted", ...identity, recovered: true, output: recovered.result });
       return;
+    }
+    if (!isRecord(recovered) || recovered.found !== false || Object.keys(recovered).length !== 1) {
+      throw new RuntimeError("R301_PROVIDER_RESULT", `Inconclusive reconciliation for '${label}'.`);
     }
   }
 
@@ -195,7 +198,13 @@ async function executeAction(step, { catalog, providers, environment, executionI
     }
     throw error;
   }
-  await journal.append({ type: "ActionCompleted", ...identity, recovered: false, output });
+  await journal.append({ type: "ActionCompleted", ...identity, recovered: false,
+    output: providerOutput(output, operation) });
+}
+
+/** @param {unknown} value @param {string} operation */
+function providerOutput(value, operation) {
+  return snapshot(value, "R301_PROVIDER_RESULT", `Unserializable result from '${operation}'.`);
 }
 
 /** @param {Providers} providers @param {string} operation */

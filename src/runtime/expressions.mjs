@@ -5,11 +5,15 @@ import { RuntimeError } from "./errors.mjs";
 /** @import { Expression, RecordExpression, Schema } from "../language/model.d.ts" */
 /** @typedef {Record<string, unknown>} Values */
 
-/** @param {unknown} value @returns {boolean} */
-export function isValue(value, depth = 0) {
-  return typeof value === "string" || typeof value === "boolean" || Number.isSafeInteger(value)
-    || (depth < maxRecordDepth && isRecord(value)
-      && Object.values(value).every(item => isValue(item, depth + 1)));
+/** @param {unknown} value @param {number} [depth] @param {WeakMap<object, number>} [checked] @returns {boolean} */
+export function isValue(value, depth = 0, checked = new WeakMap()) {
+  if (typeof value === "string" || typeof value === "boolean" || Number.isSafeInteger(value)) return true;
+  if (depth >= maxRecordDepth || !isRecord(value)) return false;
+  // Shared records can appear under multiple fields at different depths.
+  if ((checked.get(value) ?? -1) >= depth) return true;
+  if (!Object.values(value).every(item => isValue(item, depth + 1, checked))) return false;
+  checked.set(value, depth);
+  return true;
 }
 
 /** @param {Schema} schema @param {unknown} input */

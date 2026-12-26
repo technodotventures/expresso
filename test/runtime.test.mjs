@@ -358,7 +358,8 @@ test("fails closed when deterministic validation rejects a proposal", async () =
 
 test("requires an explicit reconciliation answer before redispatch", async () => {
   const { request, synthetic } = await pendingRefund();
-  for (const invalid of [null, {}, { found: "false" }, { found: true }]) {
+  for (const invalid of [null, {}, { found: "false" }, { found: true }, { found: true, result: null },
+    { found: true, result: () => true }, { found: false, result: {} }, { found: false, error: "timeout" }]) {
     request.providers["payments.lookup_refund"] = () => invalid;
     await assert.rejects(execute(request), { code: "R301_PROVIDER_RESULT" });
   }
@@ -551,4 +552,36 @@ test("retries a failed action only after its lookup confirms absence", async () 
   assert.equal(attempts, 3);
   assert.deepEqual(events.snapshot().map(event => event.type), ["ObservationPlanned",
     "ObservationCommitted", "ActionPlanned", "ActionFailed", "ActionFailed", "ActionCompleted"]);
+});
+
+test("rejects unserializable workflow, input and provider data with stable diagnostics", async () => {
+  const { request, synthetic } = await refundRequest();
+  const invalid = { method() {} };
+  await assert.rejects(execute({ ...request, input: { ...input, invalid } }), { code: "R004_INPUT" });
+  await assert.rejects(execute({ ...request, ir: Object.assign({}, request.ir, invalid) }),
+    { code: "R001_IR_REJECTED" });
+  assert.deepEqual(request.journal.snapshot(), []);
+  const cycle = {};
+  Object.assign(cycle, { cycle });
+  for (const result of [cycle, invalid, { amount: Infinity }, null, [1, 2]]) {
+    request.providers["ai.propose_refund"] = () => result;
+    await assert.rejects(execute(request), { code: "R301_PROVIDER_RESULT" });
+  }
+  assert.deepEqual(request.journal.snapshot().map(entry => entry.type), ["ObservationPlanned"]);
+  assert.equal(synthetic.inspect().dispatches, 0);
+});
+
+test("leaves a dispatched action pending if its receipt cannot be recorded", async () => {
+  const { request } = await refundRequest();
+  let dispatches = 0;
+  request.providers["payments.refund"] = () => {
+    dispatches++;
+    return { invalid() {} };
+  };
+  request.providers["payments.lookup_refund"] = () => ({ found: true, result: { status: "succeeded" } });
+  await assert.rejects(execute(request), { code: "R301_PROVIDER_RESULT" });
+  assert.equal(request.journal.snapshot().at(-1)?.type, "ActionPlanned");
+  const result = await execute(request);
+  assert.equal(result.journal.at(-1)?.recovered, true);
+  assert.equal(dispatches, 1);
 });
