@@ -6,7 +6,7 @@ import metadata from "../package.json" with { type: "json" };
 import { catalogPath, checkCommand, emitResult, jsonRequested, options, readWorkflow, reportError, singleFile } from "./cli/check.mjs";
 import { demoCommand } from "./cli/demo.mjs";
 import { formatDiagnostic } from "./core/diagnostics.mjs";
-import { compile } from "./compiler/compile.mjs";
+import { compileSource } from "./compiler/compile.mjs";
 import { commandAdapter, fixtureAdapter } from "./harness/adapters.mjs";
 import { loadTasks, runExperiment } from "./harness/run.mjs";
 
@@ -86,12 +86,8 @@ async function compileCommand() {
   const { positional, json, catalog: requested, out } = options(args, ["catalog", "json", "out"]);
   const file = singleFile(positional, "compile");
   const path = await catalogPath(file, requested);
-  const { source, catalog, parsed } = await readWorkflow(file, path);
-  if (!parsed.ast) {
-    emitResult(parsed, file, json);
-    return;
-  }
-  const result = compile(parsed.ast, catalog, { source });
+  const { source, catalog } = await readWorkflow(file, path);
+  const result = compileSource(source, catalog);
   if (!result.ir) {
     emitResult(result, file, json);
     return;

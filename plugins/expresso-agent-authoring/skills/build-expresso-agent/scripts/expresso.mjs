@@ -165,6 +165,104 @@ function isRecord(value) {
   return proto === Object.prototype || proto === null;
 }
 
+// src/providers/catalog.mjs
+var observationRecovery = new Set(["repeatable", "manual", "unknown"]);
+var actionRecovery = new Set(["idempotent_retry", "reconcile", "manual", "unknown"]);
+var evidenceLevels = new Set([
+  "unknown",
+  "inferred",
+  "developer_asserted",
+  "documentation_backed",
+  "conformance_tested",
+  "provider_verified"
+]);
+
+class CatalogError extends Error {
+  constructor(path, diagnostics) {
+    super(`Invalid provider catalog: ${path}`);
+    this.diagnostics = diagnostics;
+  }
+}
+async function loadCatalog(path) {
+  const text = await Bun.file(path).text();
+  let catalog;
+  try {
+    catalog = JSON.parse(text);
+  } catch {
+    throw new CatalogError(path, [diagnostic({
+      code: "C001",
+      message: "Provider catalog must be valid JSON.",
+      repair: "Supply a JSON object containing catalogVersion and operations."
+    })]);
+  }
+  const validation = validateCatalog(catalog);
+  if (!validation.ok)
+    throw new CatalogError(path, validation.diagnostics);
+  return catalog;
+}
+function validateCatalog(catalog) {
+  const diagnostics = [];
+  function report(code, message, repair) {
+    diagnostics.push(diagnostic({ code, message, repair }));
+  }
+  if (!isRecord(catalog)) {
+    report("C001", "Provider catalog must be an object.", "Supply a JSON object.");
+    return resultFromDiagnostics(diagnostics);
+  }
+  if (catalog.catalogVersion !== "1") {
+    report("C002", "Unsupported catalogVersion.", "Supply a version '1' catalog.");
+  }
+  const operations = catalog.operations;
+  if (!isRecord(operations)) {
+    report("C003", "Invalid operations.", "Supply an object keyed by operation name.");
+    return resultFromDiagnostics(diagnostics);
+  }
+  for (const [name, operation] of Object.entries(operations)) {
+    if (!isPath(name) || !isRecord(operation) || operation.kind !== "action" && operation.kind !== "observation") {
+      report("C004", `Invalid operation '${name}'.`, "Use a dotted name and kind action or observation.");
+      continue;
+    }
+    const action = operation.kind === "action";
+    if (action) {
+      if (!isPath(operation.capability)) {
+        report("C009", `Invalid capability for '${name}'.`, "Declare the capability required by the action.");
+      }
+      const identity = operation.providerIdentity;
+      if (!isRecord(identity) || !isIdentifier(identity.field) || !isNonempty(identity.source) || !isNonempty(identity.transmittedAs)) {
+        report("C010", `Invalid provider identity for '${name}'.`, "Specify source, field and transmittedAs.");
+      }
+    }
+    const recovery = operation.recovery;
+    if (!isRecord(recovery)) {
+      report("C005", `Missing recovery for '${name}'.`, "Supply a recovery mode and evidence.");
+      continue;
+    }
+    const { mode, evidence, operation: target } = recovery;
+    const allowed = action ? actionRecovery : observationRecovery;
+    if (typeof mode !== "string" || !allowed.has(mode)) {
+      report("C006", `Invalid ${operation.kind} recovery for '${name}'.`, "Use an evidenced mode or unknown.");
+    }
+    if (!isRecord(evidence) || !isNonempty(evidence.source) || !isNonempty(evidence.level) || !evidenceLevels.has(evidence.level) || evidence.level === "unknown" && mode !== "unknown") {
+      report("C007", `Invalid recovery evidence for '${name}'.`, "Give a recognized level and source. Use recovery unknown when evidence is unknown.");
+    }
+    if (mode !== "reconcile") {
+      if (target !== undefined) {
+        report("C008", `Unexpected recovery operation for '${name}'.`, "Only reconcile names an operation.");
+      }
+    } else if (!isPath(target)) {
+      report("C008", `Missing reconciliation operation for '${name}'.`, "Name an authoritative lookup.");
+    } else if (!Object.hasOwn(operations, target)) {
+      report("C011", `Unknown reconciliation operation '${target}'.`, "Register the lookup in the catalog.");
+    } else {
+      const lookup = operations[target];
+      if (!isRecord(lookup) || lookup.kind !== "observation" || !isRecord(lookup.recovery) || lookup.recovery.mode !== "repeatable") {
+        report("C012", `Invalid reconciliation operation '${target}'.`, "Automatic reconciliation requires a repeatable observation.");
+      }
+    }
+  }
+  return resultFromDiagnostics(diagnostics);
+}
+
 // src/language/tokenizer.mjs
 var escapes = new Map(Object.entries({ n: `
 `, r: "\r", t: "\t", '"': '"', "\\": "\\" }));
@@ -602,104 +700,6 @@ function parse(source) {
   }
 }
 
-// src/providers/catalog.mjs
-var observationRecovery = new Set(["repeatable", "manual", "unknown"]);
-var actionRecovery = new Set(["idempotent_retry", "reconcile", "manual", "unknown"]);
-var evidenceLevels = new Set([
-  "unknown",
-  "inferred",
-  "developer_asserted",
-  "documentation_backed",
-  "conformance_tested",
-  "provider_verified"
-]);
-
-class CatalogError extends Error {
-  constructor(path, diagnostics) {
-    super(`Invalid provider catalog: ${path}`);
-    this.diagnostics = diagnostics;
-  }
-}
-async function loadCatalog(path) {
-  const text = await Bun.file(path).text();
-  let catalog;
-  try {
-    catalog = JSON.parse(text);
-  } catch {
-    throw new CatalogError(path, [diagnostic({
-      code: "C001",
-      message: "Provider catalog must be valid JSON.",
-      repair: "Supply a JSON object containing catalogVersion and operations."
-    })]);
-  }
-  const validation = validateCatalog(catalog);
-  if (!validation.ok)
-    throw new CatalogError(path, validation.diagnostics);
-  return catalog;
-}
-function validateCatalog(catalog) {
-  const diagnostics = [];
-  function report(code, message, repair) {
-    diagnostics.push(diagnostic({ code, message, repair }));
-  }
-  if (!isRecord(catalog)) {
-    report("C001", "Provider catalog must be an object.", "Supply a JSON object.");
-    return resultFromDiagnostics(diagnostics);
-  }
-  if (catalog.catalogVersion !== "1") {
-    report("C002", "Unsupported catalogVersion.", "Supply a version '1' catalog.");
-  }
-  const operations = catalog.operations;
-  if (!isRecord(operations)) {
-    report("C003", "Invalid operations.", "Supply an object keyed by operation name.");
-    return resultFromDiagnostics(diagnostics);
-  }
-  for (const [name, operation] of Object.entries(operations)) {
-    if (!isPath(name) || !isRecord(operation) || operation.kind !== "action" && operation.kind !== "observation") {
-      report("C004", `Invalid operation '${name}'.`, "Use a dotted name and kind action or observation.");
-      continue;
-    }
-    const action = operation.kind === "action";
-    if (action) {
-      if (!isPath(operation.capability)) {
-        report("C009", `Invalid capability for '${name}'.`, "Declare the capability required by the action.");
-      }
-      const identity = operation.providerIdentity;
-      if (!isRecord(identity) || !isIdentifier(identity.field) || !isNonempty(identity.source) || !isNonempty(identity.transmittedAs)) {
-        report("C010", `Invalid provider identity for '${name}'.`, "Specify source, field and transmittedAs.");
-      }
-    }
-    const recovery = operation.recovery;
-    if (!isRecord(recovery)) {
-      report("C005", `Missing recovery for '${name}'.`, "Supply a recovery mode and evidence.");
-      continue;
-    }
-    const { mode, evidence, operation: target } = recovery;
-    const allowed = action ? actionRecovery : observationRecovery;
-    if (typeof mode !== "string" || !allowed.has(mode)) {
-      report("C006", `Invalid ${operation.kind} recovery for '${name}'.`, "Use an evidenced mode or unknown.");
-    }
-    if (!isRecord(evidence) || !isNonempty(evidence.source) || !isNonempty(evidence.level) || !evidenceLevels.has(evidence.level) || evidence.level === "unknown" && mode !== "unknown") {
-      report("C007", `Invalid recovery evidence for '${name}'.`, "Give a recognized level and source. Use recovery unknown when evidence is unknown.");
-    }
-    if (mode !== "reconcile") {
-      if (target !== undefined) {
-        report("C008", `Unexpected recovery operation for '${name}'.`, "Only reconcile names an operation.");
-      }
-    } else if (!isPath(target)) {
-      report("C008", `Missing reconciliation operation for '${name}'.`, "Name an authoritative lookup.");
-    } else if (!Object.hasOwn(operations, target)) {
-      report("C011", `Unknown reconciliation operation '${target}'.`, "Register the lookup in the catalog.");
-    } else {
-      const lookup = operations[target];
-      if (!isRecord(lookup) || lookup.kind !== "observation" || !isRecord(lookup.recovery) || lookup.recovery.mode !== "repeatable") {
-        report("C012", `Invalid reconciliation operation '${target}'.`, "Automatic reconciliation requires a repeatable observation.");
-      }
-    }
-  }
-  return resultFromDiagnostics(diagnostics);
-}
-
 // src/verifier/provenance.mjs
 function baseBinding(kind) {
   return {
@@ -766,7 +766,7 @@ function expressionAnalyzer(environment, diagnostics) {
         }
         return { binding: mergeBindings(bindings), shape: { fields } };
       }
-      case "BinaryExpression": {
+      default: {
         const left = analyze(expression.left, validating);
         const right = analyze(expression.right, validating);
         if (expression.operator !== "==" && expression.operator !== "!=" && !["string", "integer"].some((type) => (left.shape === type || left.shape === "any") && (right.shape === type || right.shape === "any"))) {
@@ -779,20 +779,17 @@ function expressionAnalyzer(environment, diagnostics) {
         }
         return { binding: mergeBindings([left.binding, right.binding]), shape: "boolean" };
       }
-      default:
-        diagnostics.push(diagnostic({
-          code: "E111",
-          message: "Unsupported expression node.",
-          repair: "Use a literal, reference, record or comparison."
-        }));
-        return { binding: baseBinding("unknown"), shape: "any" };
     }
   }
   return analyze;
 }
 
 // src/verifier/source-verifier.mjs
-function verifyProgram(ast, catalog) {
+function checkSource(source, catalog) {
+  const parsed = parse(source);
+  return parsed.ast ? verifySemantics(parsed.ast, catalog) : parsed;
+}
+function verifySemantics(ast, catalog) {
   const { diagnostics } = validateCatalog(catalog);
   const fields = new Map(Object.entries(ast.input.fields).map(([name, { type }]) => [name, type === "secret" ? "string" : type]));
   const environment = new Map([["input", { binding: baseBinding("input"), shape: { fields } }]]);
@@ -1060,14 +1057,14 @@ async function catalogPath(file, requested) {
 async function readWorkflow(file, path) {
   const source = await Bun.file(file).text();
   const catalog = path ? await loadCatalog(path) : catalog_default;
-  return { source, catalog, parsed: parse(source) };
+  return { source, catalog };
 }
 async function checkCommand(args) {
   const { positional, json, catalog: requested } = options(args, ["catalog", "json"]);
   const file = singleFile(positional, "check");
   const path = await catalogPath(file, requested);
-  const { parsed, catalog } = await readWorkflow(file, path);
-  emitResult(parsed.ast ? verifyProgram(parsed.ast, catalog) : parsed, file, json);
+  const { source, catalog } = await readWorkflow(file, path);
+  emitResult(checkSource(source, catalog), file, json);
 }
 function emitResult(result, file, json = false) {
   process.exitCode = !result.ok ? 1 : result.executable ? 0 : 2;

@@ -1,5 +1,7 @@
 import { diagnostic, resultFromDiagnostics } from "../core/diagnostics.mjs";
 import { isNonempty } from "../language/grammar.mjs";
+import { parse } from "../language/parser.mjs";
+import { checkWorkflow } from "../language/shape.mjs";
 import { actionRecovery, validateCatalog } from "../providers/catalog.mjs";
 import { baseBinding, expressionAnalyzer } from "./provenance.mjs";
 
@@ -7,8 +9,27 @@ import { baseBinding, expressionAnalyzer } from "./provenance.mjs";
 /** @import { Workflow, Observe, Action } from "../language/model.d.ts" */
 /** @import { Catalog } from "../providers/catalog.mjs" */
 
-/** @param {Workflow} ast @param {Catalog} catalog */
+/** @param {string} source @param {Catalog} catalog */
+export function checkSource(source, catalog) {
+  const parsed = parse(source);
+  return parsed.ast ? verifySemantics(parsed.ast, catalog) : parsed;
+}
+
+/** @param {unknown} ast @param {Catalog} catalog */
 export function verifyProgram(ast, catalog) {
+  const { workflow, code, message } = checkWorkflow(ast);
+  if (workflow) return verifySemantics(workflow, catalog);
+  return {
+    ...resultFromDiagnostics([diagnostic({
+      code, message,
+      repair: "Parse the workflow source again and supply its complete syntax tree.",
+    })]),
+    analysis: { declaredGrants: [], requiredRuntimeGrants: [], variables: {} },
+  };
+}
+
+/** @param {Workflow} ast @param {Catalog} catalog */
+export function verifySemantics(ast, catalog) {
   const { diagnostics } = validateCatalog(catalog);
   const fields = new Map(Object.entries(ast.input.fields).map(([name, { type }]) =>
     [name, type === "secret" ? "string" : type]));

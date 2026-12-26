@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { compile } from "../compiler/compile.mjs";
+import { compileSource } from "../compiler/compile.mjs";
 import { execute } from "../runtime/execute.mjs";
 import { OutcomeUnknownError } from "../runtime/errors.mjs";
 import { MemoryJournal } from "../runtime/journal.mjs";
@@ -22,12 +22,8 @@ export async function demoCommand(args) {
   const example = customer ? scenario : "refund";
   const base = resolve(import.meta.dir, "../../examples", example);
   const file = `${base}.expresso`;
-  const { parsed, source, catalog } = await readWorkflow(file);
-  if (!parsed.ast) {
-    emitResult(parsed, file, json);
-    return;
-  }
-  const compiled = compile(parsed.ast, catalog, { source });
+  const { source, catalog } = await readWorkflow(file);
+  const compiled = compileSource(source, catalog);
   if (!compiled.ir || !compiled.executable) {
     emitResult(compiled, file, json);
     return;

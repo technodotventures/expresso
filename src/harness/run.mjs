@@ -1,8 +1,7 @@
 import { isNonempty, isRecord } from "../language/grammar.mjs";
 import { dirname, resolve } from "node:path";
-import { parse } from "../language/parser.mjs";
 import { loadCatalog } from "../providers/catalog.mjs";
-import { verifyProgram } from "../verifier/source-verifier.mjs";
+import { checkSource } from "../verifier/source-verifier.mjs";
 
 /** @import { Catalog } from "../providers/catalog.mjs" */
 /** @import { Diagnostic } from "../core/diagnostics.mjs" */
@@ -75,10 +74,7 @@ export async function runExperiment({
       const source = typeof generated === "string" ? generated : generated?.source;
       if (typeof source !== "string") throw new Error("Adapter must supply a workflow source string.");
       const modelMetadata = typeof generated === "string" ? undefined : generated.metadata;
-      const parsed = parse(source);
-      const checked = parsed.ast
-        ? verifyProgram(parsed.ast, catalog)
-        : parsed;
+      const checked = checkSource(source, catalog);
       diagnostics = checked.diagnostics;
       rounds.push({
         attempt,

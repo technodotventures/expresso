@@ -81,7 +81,7 @@ export function expressionAnalyzer(environment, diagnostics) {
         }
         return { binding: mergeBindings(bindings), shape: { fields } };
       }
-      case "BinaryExpression": {
+      default: {
         const left = analyze(expression.left, validating);
         const right = analyze(expression.right, validating);
         if (expression.operator !== "==" && expression.operator !== "!="
@@ -96,12 +96,6 @@ export function expressionAnalyzer(environment, diagnostics) {
         }
         return { binding: mergeBindings([left.binding, right.binding]), shape: "boolean" };
       }
-      default:
-        diagnostics.push(diagnostic({
-          code: "E111", message: "Unsupported expression node.",
-          repair: "Use a literal, reference, record or comparison.",
-        }));
-        return { binding: baseBinding("unknown"), shape: "any" };
     }
   }
   return analyze;

@@ -1,3 +1,4 @@
+import { parse } from "../language/parser.mjs";
 import { verifyProgram } from "../verifier/source-verifier.mjs";
 
 /** @import { Workflow, Statement, Expression, RecordExpression } from "../language/model.d.ts" */
@@ -11,6 +12,12 @@ import { verifyProgram } from "../verifier/source-verifier.mjs";
  * @typedef {ActionStep | ObservationStep | ValidationStep} Step
  * @typedef {NonNullable<ReturnType<typeof compile>["ir"]>} IR
  */
+
+/** @param {string} source @param {Catalog} catalog */
+export function compileSource(source, catalog) {
+  const parsed = parse(source);
+  return parsed.ast ? compile(parsed.ast, catalog, { source }) : { ...parsed, ir: null };
+}
 
 /** @param {Workflow} ast @param {Catalog} catalog @param {{ source?: string }} [options] */
 export function compile(ast, catalog, { source } = {}) {

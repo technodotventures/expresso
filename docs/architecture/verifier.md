@@ -13,6 +13,8 @@ source -> parser -> source verifier -> compiler -> IR
                                          execution engine
 ```
 
+The library checks the shape of caller-supplied syntax trees before analysis.
+The CLI and experiment runner share the same parser and source checker.
 Source verification provides fast diagnostics and AI repair signals. Runtime
 verification provides the guarantee against malformed, hand-written, stale, or
 tampered IR.

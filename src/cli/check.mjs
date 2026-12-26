@@ -2,9 +2,8 @@ import { lstat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import bundled from "../../providers/catalog.json" with { type: "json" };
 import { diagnostic, formatDiagnostic, resultFromDiagnostics } from "../core/diagnostics.mjs";
-import { parse } from "../language/parser.mjs";
 import { CatalogError, loadCatalog } from "../providers/catalog.mjs";
-import { verifyProgram } from "../verifier/source-verifier.mjs";
+import { checkSource } from "../verifier/source-verifier.mjs";
 
 /** @import { Catalog } from "../providers/catalog.mjs" */
 /** @import { Result } from "../core/diagnostics.mjs" */
@@ -70,7 +69,7 @@ export async function catalogPath(file, requested) {
 export async function readWorkflow(file, path) {
   const source = await Bun.file(file).text();
   const catalog = path ? await loadCatalog(path) : /** @type {Catalog} */ (bundled);
-  return { source, catalog, parsed: parse(source) };
+  return { source, catalog };
 }
 
 /** @param {string[]} args */
@@ -78,8 +77,8 @@ export async function checkCommand(args) {
   const { positional, json, catalog: requested } = options(args, ["catalog", "json"]);
   const file = singleFile(positional, "check");
   const path = await catalogPath(file, requested);
-  const { parsed, catalog } = await readWorkflow(file, path);
-  emitResult(parsed.ast ? verifyProgram(parsed.ast, catalog) : parsed, file, json);
+  const { source, catalog } = await readWorkflow(file, path);
+  emitResult(checkSource(source, catalog), file, json);
 }
 
 /** @param {Result} result @param {string} file */

@@ -40,8 +40,9 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 | `E106` | Reconciliation grant missing |
 | `E109` | Reserved or duplicate binding |
 | `E110` | Unknown value |
-| `E111` | Unsupported expression node |
+| `E111` | Invalid or unsupported expression node |
 | `E112` | Incompatible ordering operands |
+| `E113` | Malformed program supplied to the library |
 | `E200` | Validation has no deterministic requirement |
 | `W200` | Validation source is already untainted |
 | `E201` | Action provider identity missing |

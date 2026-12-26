@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
+import { compile } from "../src/compiler/compile.mjs";
 import { parse } from "../src/language/parser.mjs";
 import { verifyProgram } from "../src/verifier/source-verifier.mjs";
 import { verifyIR } from "../src/verifier/ir-verifier.mjs";
@@ -216,4 +217,29 @@ test("preserves dynamic fields while checking nested records and validated alias
     assert.ok(ast);
     assert.equal(verifyProgram(ast, catalog).executable, expected);
   }
+});
+
+test("rejects malformed programmatic inputs before compilation just as the IR verifier does", async () => {
+  const { catalog, parsed: { ast } } = await compileExample();
+  const [observe, validate, action] = ast.statements;
+  assert.ok(observe?.type === "Observe" && validate?.type === "Validate" && action?.type === "Action");
+  const cycle = { type: "RecordExpression", fields: {} };
+  Object.assign(cycle.fields, { self: cycle });
+  for (const program of [
+    null, {}, { ...ast, name: "bad name" }, { ...ast, grants: Array(1) },
+    { ...ast, input: { type: "Schema", fields: { id: { type: "float" } } } },
+    ...[
+      null, { ...observe, binding: "" }, { ...validate, requirements: null },
+      { ...validate, requirements: [{ ...validate.requirements[0], operator: "+" }] },
+      { ...validate, value: cycle }, { ...action, type: "Unsupported" },
+      { ...action, input: { type: "Literal", value: true } },
+      { ...action, identity: { type: "Literal", value: Infinity } },
+    ].map(statement => ({ ...ast, statements: [statement] })),
+  ]) {
+    const result = verifyProgram(program, catalog);
+    assert.ok(result.diagnostics[0]?.code === "E113" || result.diagnostics[0]?.code === "E111");
+    assert.equal(result.executable, false);
+  }
+  Object.assign(validate, { requirements: null });
+  assert.equal(compile(ast, catalog).ir, null);
 });
