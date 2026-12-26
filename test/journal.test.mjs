@@ -13,7 +13,7 @@ test("freezes provider identity at Planned and rejects drift", async () => {
   plan.providerIdentity = "different-case";
   await assert.rejects(execute({ ...request, journal: new MemoryJournal(entries) }),
     error => error instanceof RuntimeError && error.code === "R200_IDENTITY_DRIFT");
-  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
 });
 
 test("rejects action recovery and input drift before provider recovery", async () => {
@@ -33,7 +33,7 @@ test("rejects action recovery and input drift before provider recovery", async (
       error => error instanceof RuntimeError && error.code === code);
   }
   assert.equal(lookups, 0);
-  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
 });
 
 test("checks committed observations and completed actions against their original plans", async () => {
@@ -45,7 +45,7 @@ test("checks committed observations and completed actions against their original
   assert.ok(action);
   action.providerIdentity = { type: "Literal", value: "changed" };
   await assert.rejects(execute(request), { code: "R200_IDENTITY_DRIFT" });
-  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
   const orphaned = request.journal.snapshot().slice(1);
   await assert.rejects(execute({ ...request, journal: new MemoryJournal(orphaned) }), { code: "R003_JOURNAL" });
 });
@@ -76,10 +76,10 @@ test("awaits durable plans, commits and snapshots across journal failures", asyn
   assert.equal(observations, 0);
   fail = "ActionPlanned";
   await assert.rejects(attempt(), /storage offline/);
-  assert.equal(synthetic.inspect().dispatches, 0);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 0);
   fail = "ActionDispatched";
   await assert.rejects(attempt(), /storage offline/);
-  assert.equal(synthetic.inspect().dispatches, 0);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 0);
   assert.equal(storage.snapshot().at(-1)?.type, "ActionPlanned");
   fail = "ActionCompleted";
   await assert.rejects(attempt(), OutcomeUnknownError);
@@ -89,7 +89,7 @@ test("awaits durable plans, commits and snapshots across journal failures", asyn
   fail = "";
   const result = await attempt();
   assert.equal(observations, 1);
-  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
   assert.deepEqual(result.journal, storage.snapshot());
   assert.equal(result.journal.at(-1)?.recovered, true);
 });
@@ -109,7 +109,7 @@ test("rejects renamed or removed sites and out-of-order histories before dispatc
   await assert.rejects(execute(request), { code: "R003_JOURNAL" });
   request.ir.steps.pop();
   await assert.rejects(execute(request), { code: "R003_JOURNAL" });
-  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
 });
 
 test("isolates replay and results when execution IDs share a prefix", async () => {
@@ -123,7 +123,7 @@ test("isolates replay and results when execution IDs share a prefix", async () =
       event.structuralIdentity.startsWith(`${run.executionId}/${run.ir.workflow.name}/`)));
   }
   assert.equal(request.journal.snapshot().length, 11);
-  assert.equal(synthetic.inspect().dispatches, 2);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 2);
 });
 
 test("resumes the customer workflow after interruption on either side of every journal write", async () => {
@@ -199,7 +199,7 @@ test("rejects direct completion or failure without dispatch and recovered comple
     journal.append({ ...plan, ...event });
     await assert.rejects(execute({ ...request, journal }), { code: "R003_JOURNAL" });
   }
-  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
 });
 
 test("keeps both errors if the provider fails and the journal cannot record its failure", async () => {
@@ -252,6 +252,6 @@ test("a journal outage after dispatch preserves the unknown outcome and both cau
     assert.equal(storage.snapshot().at(-1)?.type, "ActionDispatched");
     const resumed = await execute({ ...request, providers: synthetic.providers });
     assert.equal(resumed.journal.at(-1)?.recovered, true);
-    assert.equal(synthetic.inspect().dispatches, 1);
+    assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
   }
 });

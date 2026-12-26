@@ -40,13 +40,6 @@ export class MemoryJournal {
     return structuredClone(frozen);
   }
 
-  /** @param {string} type @param {string} structuralIdentity */
-  find(type, structuralIdentity) {
-    const found = this.#entries.findLast(entry =>
-      entry.type === type && entry.structuralIdentity === structuralIdentity);
-    return found ? structuredClone(found) : null;
-  }
-
   /** @param {string} [executionId] */
   snapshot(executionId) {
     const entries = executionId === undefined ? this.#entries : this.#executions.get(executionId) ?? [];

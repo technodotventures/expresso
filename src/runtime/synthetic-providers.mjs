@@ -96,7 +96,6 @@ export function createSyntheticProviders({
     providers,
     inspect() {
       return structuredClone({
-        dispatches: providerDispatches.refunds,
         providerDispatches,
         refunds: receipts(stores.refunds),
         confirmations: receipts(stores.confirmations),

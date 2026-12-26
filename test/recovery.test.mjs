@@ -45,7 +45,7 @@ test("reconciles a lost response without dispatching a duplicate action", async 
 
 
   assert.equal(result.status, "completed");
-  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
   assert.equal(Object.keys(synthetic.inspect().refunds).length, 1);
   assert.deepEqual(
     result.journal.map(entry => entry.type),
@@ -109,7 +109,7 @@ test("requires an explicit reconciliation answer before redispatch", async () =>
       && error.cause instanceof RuntimeError && error.cause.code === "R301_PROVIDER_RESULT");
     assert.equal(request.journal.snapshot().at(-1)?.type, "ActionOutcomeUnknown");
   }
-  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
   assert.equal(request.journal.snapshot().filter(entry => entry.type === "ActionDispatched").length, 1);
 });
 
@@ -125,10 +125,10 @@ test("idempotent retries and manual recovery honor the frozen contract", async (
     await assert.rejects(execute(request), OutcomeUnknownError);
     if (mode === "manual") {
       await assert.rejects(execute(request), { code: "R201_MANUAL_RECOVERY" });
-      assert.equal(synthetic.inspect().dispatches, 1);
+      assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
     } else {
       await execute(request);
-      assert.equal(synthetic.inspect().dispatches, 2);
+      assert.equal(synthetic.inspect().providerDispatches.refunds, 2);
       assert.equal(Object.keys(synthetic.inspect().refunds).length, 1);
     }
   }
@@ -148,7 +148,7 @@ test("synthetic recovery matches structured identities by value and isolates rec
   receipt.amount = -1;
   const restored = new MemoryJournal(JSON.parse(JSON.stringify(request.journal.snapshot())));
   await execute({ ...request, journal: restored });
-  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
   assert.equal(Object.values(synthetic.inspect().refunds)[0]?.amount, 250);
   const context = {
     executionId: "second", structuralIdentity: "second/action",
@@ -213,7 +213,7 @@ test("records each new reconciliation reason once and preserves the original pen
   request.providers["payments.lookup_refund"] = lookup;
   const result = await execute(request);
   assert.equal(result.journal.at(-1)?.recovered, true);
-  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
 });
 
 test("manual recovery preserves a durable reason and rejects empty reasons on replay", async () => {
@@ -235,5 +235,5 @@ test("manual recovery preserves a durable reason and rejects empty reasons on re
   last.reason = " ";
   await assert.rejects(execute({ ...request, journal: new MemoryJournal(events) }), { code: "R003_JOURNAL" });
   assert.equal(new OutcomeUnknownError(" ").message, "Provider outcome is unknown.");
-  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
 });

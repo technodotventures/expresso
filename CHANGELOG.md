@@ -11,11 +11,24 @@ All notable changes to Expresso are recorded here.
 - The verifier checks closed record fields and rejects impossible ordering
   comparisons and non-boolean requirements. Syntax errors include repair
   guidance in both the CLI and the authoring plugin.
-- Journal implementations can provide asynchronous `snapshot()` and
-  `append(event)` methods. Execution results include only the current run's
-  journal entries.
+- Journal implementations can provide asynchronous `snapshot(executionId)`
+  and `append(event)` methods. The in-memory journal indexes executions.
+  Calling `snapshot()` returns all entries.
+- Replay requires a dispatch before direct completion or failure, and a
+  receipt for a recovered completion. Older histories missing this evidence
+  are rejected.
 - The experiment runner stops when provider recovery evidence is missing.
-  Round limits must be positive decimal integers.
+  It checks every catalog before generation and limits combined adapter
+  output to 4 MiB. Round limits must be positive decimal integers.
+
+### Removed
+
+- Replace `MemoryJournal.find(type, structuralIdentity)` with
+  `journal.snapshot(executionId).findLast(...)`. Match the event type and
+  structural identity in the predicate.
+- Replace the synthetic provider's refund-only `inspect().dispatches`
+  with `inspect().providerDispatches.refunds`. The same object also tracks
+  confirmations and ticket closures.
 
 ### Fixed
 
@@ -25,7 +38,10 @@ All notable changes to Expresso are recorded here.
 - The runtime checks remaining provider handlers before dispatching a new
   action. Synthetic handlers reject incomplete requests.
 - CLI output writes preserve inputs and replace completed files atomically.
-  Output symlinks are rejected.
+  Output symlinks and directory paths are rejected. The command printed by
+  `init` handles spaces, shell metacharacters and leading dashes.
+- The compiler rejects malformed caller-supplied syntax trees before lowering
+  them. The standalone authoring guide uses the bundled catalog's operations.
 
 ## 0.3.4 — 2026-09-17
 

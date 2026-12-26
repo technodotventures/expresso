@@ -18,7 +18,7 @@ test("requires explicit host grants before any provider dispatch", async () => {
   await assert.rejects(execute({ ...request, runtimeGrants: undefined }), error =>
     error instanceof RuntimeError && error.code === "R001_IR_REJECTED"
     && Array.isArray(error.details) && error.details.some(item => item.code === "I101"));
-  assert.equal(synthetic.inspect().dispatches, 0);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 0);
 });
 
 test("fails closed before repeating a non-repeatable observation", async () => {
@@ -57,7 +57,7 @@ test("fails closed when deterministic validation rejects a proposal", async () =
     amount: 750, customer_id: input.customer_id, reason: "too large",
   });
   await assert.rejects(execute(request), { code: "R100_VALIDATION_FAILED" });
-  assert.equal(synthetic.inspect().dispatches, 0);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 0);
 });
 
 test("guards against concurrent execution and mutations after load", async () => {
@@ -67,7 +67,7 @@ test("guards against concurrent execution and mutations after load", async () =>
   request.ir.steps.length = 0;
   await assert.rejects(concurrent, { code: "R005_IN_PROGRESS" });
   await assert.rejects(attempt, OutcomeUnknownError);
-  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
 });
 
 test("validates input before calling providers and rejects coercion and inherited values", async () => {
@@ -82,14 +82,14 @@ test("validates input before calling providers and rejects coercion and inherite
   assert.ok(validation);
   validation.requirements = [{ type: "Reference", path: ["proposal", "constructor"] }];
   await assert.rejects(execute(request), { code: "R101_REFERENCE" });
-  assert.equal(synthetic.inspect().dispatches, 0);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 0);
 });
 
 test("requires a lookup handler before planning a reconcilable action", async () => {
   const { request, synthetic } = await refundRequest();
   delete request.providers["payments.lookup_refund"];
   await assert.rejects(execute(request), { code: "R300_PROVIDER_UNAVAILABLE" });
-  assert.equal(synthetic.inspect().dispatches, 0);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 0);
   assert.deepEqual(request.journal.snapshot().map(event => event.type),
     ["ObservationPlanned", "ObservationCommitted"]);
 });
@@ -117,7 +117,7 @@ test("rejects unserializable workflow, input and provider data with stable diagn
     await assert.rejects(execute(request), { code: "R301_PROVIDER_RESULT" });
   }
   assert.deepEqual(request.journal.snapshot().map(entry => entry.type), ["ObservationPlanned"]);
-  assert.equal(synthetic.inspect().dispatches, 0);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 0);
 });
 
 test("synthetic providers reject missing identities and malformed effects without storing receipts", async () => {
