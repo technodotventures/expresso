@@ -3,6 +3,7 @@ import { constants, copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { $ } from "bun";
+import input from "../examples/refund.input.json" with { type: "json" };
 import metadata from "../package.json" with { type: "json" };
 
 const project = await mkdtemp(resolve(tmpdir(), "expresso-package-"));
@@ -21,14 +22,18 @@ try {
   assert.equal(pkg.bin.expresso, "src/cli.mjs");
   for (const path of [
     pkg.bin.expresso, "providers/catalog.json", "README.md", "LICENSE",
-    "SECURITY.md", "SUPPORT.md", "test/runtime.test.mjs", "docs/spec/language.md",
+    "SECURITY.md", "SUPPORT.md", "docs/spec/language.md",
   ]) {
     assert.ok(await Bun.file(resolve(installed, path)).exists(), path);
   }
   const files = await new Bun.Archive(Bun.file(tarball)).files();
-  assert.ok(files.has("package/src/cli.mjs"));
+  for await (const path of new Bun.Glob("test/**/*.mjs").scan()) {
+    assert.ok(files.has(`package/${path.replaceAll("\\", "/")}`), path);
+  }
   for (const path of files.keys()) {
-    assert.doesNotMatch(path, /^package\/(?:\.github|scripts|node_modules)\//);
+    assert.ok(path === "package/package.json" || metadata.files.some(entry =>
+      entry.endsWith("/") ? path.startsWith(`package/${entry}`) : path === `package/${entry}`), path);
+    assert.doesNotMatch(path, /\/(?:\.|node_modules\/)/);
   }
 
   await $`${bun} run expresso init`.cwd(project).quiet();
@@ -44,13 +49,29 @@ try {
   assert.match(Bun.stripANSI(tests.stderr.toString()), /[1-9]\d* pass/);
 
   const probe = `
-    import { execute, parse, verifyIR } from "${pkg.name}";
+    import assert from "node:assert/strict";
+    import { execute, MemoryJournal, OutcomeUnknownError, parse, verifyIR } from "${pkg.name}";
     import { runExperiment } from "${pkg.name}/harness";
     import { createSyntheticProviders } from "${pkg.name}/synthetic-providers";
     import catalog from "${pkg.name}/provider-catalog" with {type: "json"};
     const ir = await Bun.file("refund.ir.json").json();
-    if (![execute, parse, runExperiment, createSyntheticProviders].every(fn => typeof fn === "function")
-        || !verifyIR(ir, catalog).executable) throw new Error("Invalid package exports or IR");
+    assert.equal(typeof runExperiment, "function");
+    assert.ok(parse(await Bun.file("expresso/refund.expresso").text()).ast);
+    assert.ok(verifyIR(ir, catalog).executable);
+    const synthetic = createSyntheticProviders({ failAfterRefundOnce: true });
+    const request = {
+      ir, catalog, input: ${JSON.stringify(input)}, providers: synthetic.providers,
+      runtimeGrants: ["ai.propose_refund", "payments.refund", "payments.lookup_refund"],
+      executionId: "installed", journal: new MemoryJournal(),
+    };
+    await assert.rejects(execute(request), OutcomeUnknownError);
+    const journal = new MemoryJournal(JSON.parse(JSON.stringify(request.journal.snapshot())));
+    const resumed = await execute({ ...request, journal });
+    assert.equal(resumed.journal.at(-1).recovered, true);
+    const replay = await execute({ ...request, journal, providers: {} });
+    assert.deepEqual(replay.journal, resumed.journal);
+    assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
+    assert.equal(Object.keys(synthetic.inspect().refunds).length, 1);
   `;
   await $`${bun} -e ${probe}`.cwd(project).quiet();
   const releaseTarball = Bun.env.EXPRESSO_RELEASE_TARBALL;
