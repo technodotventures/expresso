@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { isNonempty, isRecord } from "../language/grammar.mjs";
-import { isValue } from "./expressions.mjs";
+import { canonicalJson, isValue } from "./expressions.mjs";
 import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
 
 /** @import { Handler, Providers } from "./providers.mjs" */
@@ -14,9 +14,7 @@ function identityKey(identity) {
     throw new RuntimeError("R303_PROVIDER_INPUT", "Expected a nonempty provider identity.");
   }
   if (typeof identity === "string" && !identity.startsWith("@")) return identity;
-  return "@" + JSON.stringify(identity, (_, value) => isRecord(value)
-    ? Object.fromEntries(Object.keys(value).toSorted().map(key => [key, value[key]]))
-    : value);
+  return "@" + canonicalJson(identity);
 }
 
 /** @param {Map<string, Effect>} store */

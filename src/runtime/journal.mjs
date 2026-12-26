@@ -1,15 +1,16 @@
 import { isDeepStrictEqual } from "node:util";
 import { isNonempty } from "../language/grammar.mjs";
 import { RuntimeError, snapshot } from "./errors.mjs";
-import { isValue } from "./expressions.mjs";
+import { canonicalJson, isValue } from "./expressions.mjs";
 
-/** @import { Step } from "../compiler/compile.mjs" */
+/** @import { IR, Step } from "../compiler/compile.mjs" */
+/** @import { Catalog } from "../providers/catalog.mjs" */
 /** @import { Values } from "./expressions.mjs" */
 /**
  * @typedef {{ type: string, structuralIdentity: string, operation?: string,
  *   input?: Values, output?: unknown, recovery?: string, recoveryOperation?: string,
  *   providerIdentity?: unknown, recovered?: boolean, error?: string, reason?: string,
- *   sequence?: number, recordedAt?: string }} Entry
+ *   executionHash?: string, sequence?: number, recordedAt?: string }} Entry
  * @typedef {{ append(entry: Entry): unknown, snapshot(executionId?: string): Entry[] | Promise<Entry[]> }} Journal
  * @typedef {{ plan: Entry, last: Entry }} Site
  */
@@ -64,6 +65,32 @@ export function appendEvent(journal, entry) {
   return journal.append(structuredClone(entry));
 }
 
+/** @param {IR} ir @param {Values} input @param {Catalog} catalog */
+export function executionHash({ workflow, steps }, input, catalog) {
+  const contracts = steps.flatMap(step => {
+    if (step.kind === "validate") return [];
+    const contract = catalog.operations[step.operation];
+    if (!contract) invalidHistory();
+    const { capability, providerIdentity, recovery } = contract;
+    return [[capability, providerIdentity, recovery.mode, recovery.operation]];
+  });
+  try {
+    const program = canonicalJson([workflow.name, workflow.input, steps], true);
+    return Bun.SHA256.hash(program + "\n" + canonicalJson([input, contracts]), "hex");
+  } catch (cause) {
+    throw new RuntimeError("R001_IR_REJECTED", "Cannot serialize workflow or provider contracts.", undefined, { cause });
+  }
+}
+
+/** @param {Map<string, Site>} sites @param {string} hash */
+export function checkExecution(sites, hash) {
+  const first = sites.values().next().value;
+  if (first && first.plan.executionHash !== hash) {
+    throw new RuntimeError("R006_EXECUTION_DRIFT",
+      "The journal does not match this workflow, its input and its provider contracts.");
+  }
+}
+
 /** @returns {never} */
 function invalidHistory() {
   throw new RuntimeError("R003_JOURNAL", "Journal events must follow the workflow's provider sites in order.");
@@ -100,6 +127,7 @@ export async function readHistory(journal, executionId, steps) {
     const site = sites.get(key);
     if (!site) {
       if (entry.type !== (step.kind === "action" ? "ActionPlanned" : "ObservationPlanned")) invalidHistory();
+      if (entry.executionHash !== entries[0]?.executionHash) invalidHistory();
       sites.set(key, { plan: entry, last: entry });
       continue;
     }

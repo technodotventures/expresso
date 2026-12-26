@@ -5,6 +5,18 @@ import { RuntimeError } from "./errors.mjs";
 /** @import { Expression, RecordExpression, Schema } from "../language/model.d.ts" */
 /** @typedef {Record<string, unknown>} Values */
 
+/** @param {unknown} data */
+export function canonicalJson(data, omitLocations = false) {
+  return JSON.stringify(data, (_, value) => {
+    if (!isRecord(value)) return value;
+    const keys = Object.keys(value).toSorted();
+    // A field named "location" in a workflow record is data, not source metadata.
+    const fields = omitLocations && typeof value.type === "string"
+      ? keys.filter(key => key !== "location") : keys;
+    return Object.fromEntries(fields.map(key => [key, value[key]]));
+  });
+}
+
 /** @param {unknown} value @param {number} [depth] @param {WeakMap<object, number>} [checked] @returns {boolean} */
 export function isValue(value, depth = 0, checked = new WeakMap()) {
   if (typeof value === "string" || typeof value === "boolean" || Number.isSafeInteger(value)) return true;
@@ -16,7 +28,7 @@ export function isValue(value, depth = 0, checked = new WeakMap()) {
   return true;
 }
 
-/** @param {Schema} schema @param {unknown} input */
+/** @param {Schema} schema @param {unknown} input @returns {asserts input is Values} */
 export function validateInput(schema, input) {
   if (!isRecord(input) || !isValue(input)) {
     throw new RuntimeError("R004_INPUT", "Expected a record of workflow values.");

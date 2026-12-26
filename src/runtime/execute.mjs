@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { isNonempty } from "../language/grammar.mjs";
 import { verifyIR } from "../verifier/ir-verifier.mjs";
-import { appendEvent, readHistory } from "./journal.mjs";
+import { appendEvent, checkExecution, executionHash, readHistory } from "./journal.mjs";
 import { evaluate, evaluateRecord, validateInput } from "./expressions.mjs";
 import { RuntimeError, snapshot } from "./errors.mjs";
 import { executeAction } from "./actions.mjs";
@@ -51,7 +51,8 @@ export async function execute(request) {
   try {
     const initial = await readHistory(journal, executionId, ir.steps);
     const { sites, unplanned } = initial;
-    const run = { executionId, journal, catalog, providers, environment, sites, unplanned };
+    const hash = executionHash(ir, input, catalog);
+    const run = { executionId, journal, catalog, providers, environment, sites, unplanned, hash };
     for (const step of ir.steps) {
       switch (step.kind) {
         case "observe":
@@ -73,6 +74,7 @@ export async function execute(request) {
     }
 
     const history = initial.complete ? initial : await readHistory(journal, executionId, ir.steps);
+    checkExecution(history.sites, hash);
     if (!history.complete) {
       throw new RuntimeError("R003_JOURNAL", "Journal is missing committed events.");
     }
@@ -88,7 +90,7 @@ export async function execute(request) {
 }
 
 /** @param {ObservationStep} step @param {Run} run */
-async function observe(step, { catalog, providers, environment, executionId, journal, sites }) {
+async function observe(step, { catalog, providers, environment, executionId, journal, sites, hash }) {
   const { operation, structuralSite } = step;
   const structuralIdentity = `${executionId}/${structuralSite}`;
   const recovery = recoveryFor(catalog, operation).mode;
@@ -101,6 +103,7 @@ async function observe(step, { catalog, providers, environment, executionId, jou
       `Observation plan for '${step.label}' changed after planning.`);
   }
   if (last?.type === "ObservationCommitted") return last.output;
+  checkExecution(sites, hash);
   if (planned && recovery !== "repeatable") {
     throw new RuntimeError("R203_OBSERVATION_RECOVERY",
       `Observation '${step.label}' cannot repeat automatically.`, { recovery });
@@ -108,7 +111,8 @@ async function observe(step, { catalog, providers, environment, executionId, jou
 
   const handler = providerHandler(providers, operation);
   if (!planned) {
-    await appendEvent(journal, { type: "ObservationPlanned", structuralIdentity, operation, input, recovery });
+    await appendEvent(journal, { type: "ObservationPlanned", structuralIdentity, operation, input, recovery,
+      executionHash: hash });
   }
   const result = await handler(structuredClone(frozenInput), { executionId, structuralIdentity });
   const output = providerOutput(result, operation);

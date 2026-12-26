@@ -10,7 +10,7 @@ import { isValue } from "./expressions.mjs";
  * @typedef {(input: Values, context: Context) => unknown} Handler
  * @typedef {Record<string, Handler>} Providers
  * @typedef {{ catalog: Catalog, providers: Providers, executionId: string, journal: Journal }} Host
- * @typedef {Host & { environment: Values, sites: Map<string, Site>,
+ * @typedef {Host & { environment: Values, sites: Map<string, Site>, hash: string,
  *   unplanned: (ActionStep | ObservationStep)[] }} Run
  */
 

@@ -75,6 +75,7 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 | `R003_JOURNAL` | Missing or inconsistent journal |
 | `R004_INPUT` | Workflow input violates the declared schema |
 | `R005_IN_PROGRESS` | Concurrent run on the same journal and execution ID |
+| `R006_EXECUTION_DRIFT` | A plan is missing its execution hash or the workflow, input or provider contract has changed |
 | `R100_VALIDATION_FAILED` | Requirement failed or comparison types differed |
 | `R101_REFERENCE` | Reference does not resolve to an own field |
 | `R200_IDENTITY_DRIFT` | Provider identity differs from frozen plan |

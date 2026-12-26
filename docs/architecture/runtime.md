@@ -60,6 +60,18 @@ Planning occurs before dispatch. Observation input and recovery, plus action
 provider identity, input, recovery mode and lookup operation, are immutable.
 The runtime rechecks plans even for committed observations and completed actions.
 Keep the plans with their results when persisting or restoring a journal.
+Each plan records an `executionHash` over the executable steps, input schema,
+input values and the identity and recovery contracts used by those steps.
+This binds the unplanned remainder of a workflow as well as its completed
+prefix. Moving source lines or reordering record keys preserves the hash.
+The hash detects accidental drift. The host still needs to protect journal
+integrity and treat the hash as sensitive when inputs contain secrets.
+
+Resume with the original workflow and durable input. A missing or mismatched
+hash stops replay with `R006_EXECUTION_DRIFT`. Finish older in-flight runs
+on their original runtime before upgrading. Never restart an uncertain effect
+under a new execution ID to work around a mismatch.
+
 The host supplies an ordered `snapshot(executionId)` and an `append(event)`
 that resolves only after durable commit. Both methods may be asynchronous.
 The in-memory journal indexes each execution and returns detached copies.
@@ -78,8 +90,10 @@ secret redaction, and retention policy.
 The runtime awaits each write before proceeding. A failed dispatch write
 prevents the provider call. If a completion write fails, the runtime checks
 the journal for a committed completion before recording an unknown outcome.
-Direct success and failure must follow a dispatch. A completion recovered by
-lookup or by an operator requires a receipt. If the journal goes offline while
+Direct success and failure must follow a dispatch. Every completion requires a
+receipt in the language's value domain, including a completion recovered by
+lookup or by an operator. Missing, cyclic and non-finite values cannot serve
+as receipts. If the journal goes offline while
 recording an uncertain outcome, the caller still receives
 `OutcomeUnknownError` with both causes. Resume against the durable journal
 when storage is available.

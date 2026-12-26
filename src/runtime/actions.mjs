@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { isNonempty, isRecord } from "../language/grammar.mjs";
 import { OutcomeUnknownError, RuntimeError, snapshot } from "./errors.mjs";
 import { evaluate, evaluateRecord, isValue } from "./expressions.mjs";
-import { appendEvent } from "./journal.mjs";
+import { appendEvent, checkExecution } from "./journal.mjs";
 import { providerHandler, providerOutput, recoveryFor } from "./providers.mjs";
 
 /** @import { ActionStep } from "../compiler/compile.mjs" */
@@ -40,6 +40,7 @@ export async function executeAction(step, run) {
     }
   }
   if (last?.type === "ActionCompleted") return;
+  checkExecution(sites, run.hash);
   const previousReason = last?.type === "ActionOutcomeUnknown" ? last.reason : undefined;
   const { unknown, complete, dispatch } = actionEvents(journal, executionId, step, identity, previousReason);
 
@@ -83,7 +84,8 @@ export async function executeAction(step, run) {
   unplanned.length = 0;
   const handler = providerHandler(providers, operation);
   if (!planned) {
-    await appendEvent(journal, { type: "ActionPlanned", ...identity, input, recovery, recoveryOperation });
+    await appendEvent(journal, { type: "ActionPlanned", ...identity, input, recovery, recoveryOperation,
+      executionHash: run.hash });
   }
   await dispatch();
   let output;

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { execute, MemoryJournal, OutcomeUnknownError, RuntimeError } from "../src/index.mjs";
+import { compile, execute, MemoryJournal, OutcomeUnknownError, parse, RuntimeError } from "../src/index.mjs";
 import { createSyntheticProviders } from "../src/runtime/synthetic-providers.mjs";
-import { input } from "./helpers.mjs";
+import { fixture, input, operation } from "./helpers.mjs";
 import { customerRequest, pendingRefund, refundRequest } from "./runtime-fixtures.mjs";
 
 test("freezes provider identity at Planned and rejects drift", async () => {
@@ -284,4 +284,54 @@ test("storage callbacks cannot rewrite the observed result or the planned provid
   const replay = await execute({ ...request, providers: {} });
   assert.deepEqual(result.values, replay.values);
   assert.deepEqual(result.journal, replay.journal);
+});
+
+test("rejects changed input, future steps and provider contracts before resuming a pending refund", async () => {
+  const { request, synthetic } = await customerRequest();
+  await assert.rejects(execute(request), OutcomeUnknownError);
+  const saved = request.journal.snapshot();
+  const changed = structuredClone(request.ir);
+  changed.steps.pop();
+  const catalog = structuredClone(request.catalog);
+  const identity = operation(catalog, "support.close_ticket").providerIdentity;
+  assert.ok(identity);
+  identity.transmittedAs = "anotherKey";
+  const providers = { ...request.providers, "payments.lookup_refund": () => assert.fail("unexpected lookup") };
+  for (const change of [
+    { input: { ...request.input, remaining_paid: request.input.remaining_paid + 1 } },
+    { ir: changed }, { catalog },
+    { journal: new MemoryJournal(saved.map(({ executionHash: _hash, ...entry }) => entry)) },
+  ]) {
+    await assert.rejects(execute({ ...request, providers, ...change }), { code: "R006_EXECUTION_DRIFT" });
+  }
+  assert.deepEqual(request.journal.snapshot(), saved);
+  assert.deepEqual(synthetic.inspect().providerDispatches, { refunds: 1, confirmations: 0, tickets: 0 });
+  await execute(request);
+  await assert.rejects(execute({ ...request, input: {
+    ...request.input, remaining_paid: request.input.remaining_paid + 1,
+  } }), { code: "R006_EXECUTION_DRIFT" });
+});
+
+test("a completed workflow cannot gain more effects when replayed with the same ID", async () => {
+  const { request, synthetic } = await customerRequest(false);
+  const shorter = structuredClone(request.ir);
+  shorter.steps.splice(-2);
+  await execute({ ...request, ir: shorter });
+  await assert.rejects(execute(request), { code: "R006_EXECUTION_DRIFT" });
+  assert.deepEqual(synthetic.inspect().providerDispatches, { refunds: 1, confirmations: 0, tickets: 0 });
+});
+
+test("source layout, record key order and unrelated catalog changes do not invalidate a replay", async () => {
+  const { request, synthetic } = await pendingRefund();
+  const source = "\n# moved lines\n" + await fixture("examples/refund.expresso");
+  const { ast } = parse(source);
+  assert.ok(ast);
+  delete request.catalog.operations["support.close_ticket"];
+  const { ir } = compile(ast, request.catalog, { source });
+  assert.ok(ir);
+  const reordered = Object.fromEntries(Object.entries(request.input).toReversed());
+  const journal = new MemoryJournal(JSON.parse(JSON.stringify(request.journal.snapshot())));
+  const result = await execute({ ...request, journal, input: reordered, ir });
+  assert.equal(result.journal.at(-1)?.recovered, true);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
 });
