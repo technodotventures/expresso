@@ -31,3 +31,15 @@ export const runtimeGrants = [
   "payments.refund",
   "payments.lookup_refund",
 ];
+
+/** @param {string[]} args */
+export async function runScript(args, cwd = process.cwd(), expectedCode = 0) {
+  const child = Bun.spawn([process.execPath, ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  const [code, stdout, stderr] = await Promise.all([
+    child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+  ]);
+  if (code !== expectedCode) {
+    throw new Error(`Expected code ${expectedCode}, received ${code} from ${args.join(" ")}\n${stderr}\n${stdout}`);
+  }
+  return { stdout, stderr };
+}

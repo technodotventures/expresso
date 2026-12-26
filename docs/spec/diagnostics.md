@@ -2,6 +2,10 @@
 
 Codes are stable interfaces for people, tests, and AI repair adapters.
 
+## CLI
+
+`CLI001` reports command arguments and file access errors in JSON mode.
+
 ## Parser
 
 | Code | Meaning |

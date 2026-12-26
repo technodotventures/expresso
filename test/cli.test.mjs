@@ -1,17 +1,15 @@
 import metadata from "../package.json" with { type: "json" };
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { runScript } from "./helpers.mjs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
 import { onTestFinished, test } from "bun:test";
 
-const execFileAsync = promisify(execFile);
 const cli = resolve("src/cli.mjs");
 
 test("reports the package version", async () => {
-  const result = await execFileAsync(process.execPath, [cli, "--version"]);
+  const result = await runScript([cli, "--version"]);
   assert.equal(result.stdout.trim(), metadata.version);
 });
 
@@ -19,9 +17,7 @@ test("initializes and checks a workflow in a blank project", async () => {
   const project = await mkdtemp(resolve(tmpdir(), "expresso-cli-test-"));
   onTestFinished(() => rm(project, { recursive: true, force: true }));
 
-  const initialized = await execFileAsync(process.execPath, [cli, "init"], {
-    cwd: project,
-  });
+  const initialized = await runScript([cli, "init"], project);
   assert.match(initialized.stdout, /Initialized Expresso/);
 
   const workflow = await readFile(
@@ -30,63 +26,33 @@ test("initializes and checks a workflow in a blank project", async () => {
   );
   assert.match(workflow, /workflow RefundCustomer/);
 
-  const checked = await execFileAsync(
-    process.execPath,
-    [cli, "check", "expresso/refund.expresso"],
-    { cwd: project },
-  );
+  const checked = await runScript([cli, "check", "expresso/refund.expresso"], project);
   assert.match(checked.stdout, /VERIFIED/);
 
-  await assert.rejects(
-    execFileAsync(process.execPath, [cli, "init"], { cwd: project }),
-    (error) => (
-      error.code === 1
-      && /Refusing to overwrite existing Expresso files/.test(error.stderr)
-    ),
-  );
+  assert.match((await runScript([cli, "init"], project, 1)).stderr,
+    /Refusing to overwrite existing Expresso files/);
 });
 
 test("initializes a named project and resolves its adjacent catalog", async () => {
   const project = await mkdtemp(resolve(tmpdir(), "expresso-cli-target-"));
   onTestFinished(() => rm(project, { recursive: true, force: true }));
 
-  const initialized = await execFileAsync(
-    process.execPath,
-    [cli, "init", "sample"],
-    { cwd: project },
-  );
+  const initialized = await runScript([cli, "init", "sample"], project);
   assert.match(initialized.stdout, /sample.*expresso.*refund\.expresso/s);
 
-  const checked = await execFileAsync(
-    process.execPath,
-    [cli, "check", "sample/expresso/refund.expresso"],
-    { cwd: project },
-  );
+  const checked = await runScript([cli, "check", "sample/expresso/refund.expresso"], project);
   assert.match(checked.stdout, /VERIFIED/);
 });
 
 test("rejects unknown and incomplete command options", async () => {
-  await assert.rejects(
-    execFileAsync(process.execPath, [cli, "init", "--force"]),
-    (error) => error.code === 1 && /Unknown option '--force'/.test(error.stderr),
-  );
-  await assert.rejects(
-    execFileAsync(
-      process.execPath,
-      [cli, "check", "examples/refund.expresso", "--catalog"],
-    ),
-    (error) => (
-      error.code === 1
-      && /Option '--catalog' requires a value/.test(error.stderr)
-    ),
-  );
+  assert.match((await runScript([cli, "init", "--force"], undefined, 1)).stderr,
+    /Unknown option '--force'/);
+  assert.match((await runScript([cli, "check", "examples/refund.expresso", "--catalog"], undefined, 1)).stderr,
+    /Option '--catalog' requires a value/);
 });
 
 test("emits a machine-readable customer-resolution recovery trace", async () => {
-  const result = await execFileAsync(
-    process.execPath,
-    [cli, "demo", "customer-resolution", "--json"],
-  );
+  const result = await runScript([cli, "demo", "customer-resolution", "--json"]);
   const trace = JSON.parse(result.stdout);
 
   assert.equal(trace.scenario, "customer-resolution");
@@ -97,38 +63,27 @@ test("emits a machine-readable customer-resolution recovery trace", async () => 
   });
   assert.equal(trace.interruption.journalOutcome, "unresolved");
   assert.deepEqual(
-    trace.recovery.actions.map((action) => ({
-      operation: action.operation,
-      recovered: action.recovered,
-      dispatches: action.dispatches,
-    })),
+    trace.recovery.actions,
     [
-      { operation: "payments.refund", recovered: true, dispatches: 1 },
+      { operation: "payments.refund", status: "completed", recovered: true, dispatches: 1 },
       {
         operation: "messages.send_confirmation",
+        status: "completed",
         recovered: false,
         dispatches: 1,
       },
-      { operation: "support.close_ticket", recovered: false, dispatches: 1 },
+      { operation: "support.close_ticket", status: "completed", recovered: false, dispatches: 1 },
     ],
   );
 });
 
 test("limits machine-readable demo output to customer-resolution", async () => {
-  await assert.rejects(
-    execFileAsync(process.execPath, [cli, "demo", "lost-response", "--json"]),
-    (error) => (
-      error.code === 1
-      && /--json.*customer-resolution/.test(error.stderr)
-    ),
-  );
+  assert.match((await runScript([cli, "demo", "lost-response", "--json"], undefined, 1)).stderr,
+    /--json.*customer-resolution/);
 });
 
 test("prints a human-readable customer-resolution demo by default", async () => {
-  const result = await execFileAsync(
-    process.execPath,
-    [cli, "demo", "customer-resolution"],
-  );
+  const result = await runScript([cli, "demo", "customer-resolution"]);
 
   assert.match(result.stdout, /Attempt 1: refund succeeded, response was lost\./);
   assert.match(result.stdout, /Attempt 2: refund reconciled/);
@@ -140,7 +95,7 @@ test("prints a human-readable customer-resolution demo by default", async () => 
 });
 
 test("documents JSON output only for the customer-resolution demo", async () => {
-  const result = await execFileAsync(process.execPath, [cli, "--help"]);
+  const result = await runScript([cli, "--help"]);
 
   assert.match(result.stdout, /expresso demo lost-response/);
   assert.match(
@@ -151,4 +106,43 @@ test("documents JSON output only for the customer-resolution demo", async () => 
     result.stdout,
     /demo <lost-response\|customer-resolution> \[--json\]/,
   );
+});
+
+test("init rolls back its own workflow on a catalog conflict", async () => {
+  const project = await mkdtemp(resolve(tmpdir(), "expresso-conflict-"));
+  onTestFinished(() => rm(project, { recursive: true, force: true }));
+  const catalog = resolve(project, "expresso/providers.json");
+  await Bun.write(catalog, "preserve me");
+  await runScript([cli, "init"], project, 1);
+  assert.equal(await Bun.file(catalog).text(), "preserve me");
+  assert.equal(await Bun.file(resolve(project, "expresso/refund.expresso")).exists(), false);
+});
+
+test("compile writes raw IR, reports JSON diagnostics and protects inputs", async () => {
+  const project = await mkdtemp(resolve(tmpdir(), "expresso-compile-"));
+  onTestFinished(() => rm(project, { recursive: true, force: true }));
+  await runScript([cli, "init"], project);
+  const file = "expresso/refund.expresso";
+  const args = [cli, "compile", file, "--json", "--out"];
+  const success = await runScript([...args, "workflow.json"], project);
+  const compiled = JSON.parse(success.stdout);
+  assert.equal(compiled.executable, true);
+  assert.deepEqual(await Bun.file(resolve(project, "workflow.json")).json(), compiled.ir);
+  for (const path of [file, "expresso/providers.json"]) {
+    const result = await runScript([...args, path], project, 1);
+    assert.match(JSON.parse(result.stdout).diagnostics[0].message, /overwrite input/);
+  }
+  const catalog = resolve(project, "expresso/providers.json");
+  const data = await Bun.file(catalog).json();
+  data.operations["payments.refund"].recovery = {
+    mode: "unknown", evidence: { level: "unknown", source: "No evidence" },
+  };
+  await Bun.write(catalog, JSON.stringify(data));
+  const source = await Bun.file(resolve(project, file)).text();
+  await Bun.write(resolve(project, file), source.replace("recovery reconcile", "recovery unknown"));
+  const blocked = await runScript([...args, "blocked.json"], project, 2);
+  assert.equal(JSON.parse(blocked.stdout).diagnostics[0].code, "B206");
+  await Bun.write(catalog, "{");
+  const invalid = await runScript([cli, "check", file, "--json"], project, 1);
+  assert.equal(JSON.parse(invalid.stdout).diagnostics[0].code, "C001");
 });

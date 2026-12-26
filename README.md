@@ -140,14 +140,18 @@ expresso check <file> [--catalog <file>] [--json]
 expresso compile <file> [--catalog <file>] [--out <file>] [--json]
 expresso demo lost-response
 expresso demo customer-resolution [--json]
-expresso experiment <tasks.json> [--model-command <executable>]
+expresso experiment <tasks.json> [--model-command <executable>] [--max-rounds <n>] [--out <file>]
 expresso --version
 ```
 
-`check` and `compile` use `expresso/providers.json` when it exists, otherwise
-they use the provider catalog bundled with the package.
+`check` and `compile` prefer an explicit `--catalog`, then `providers.json` next
+to the workflow, then `expresso/providers.json` in the current project. They
+use the bundled catalog only when no local catalog exists.
 
-`--json` emits machine-readable diagnostics for `check` and `compile`.
+`--json` emits a result with diagnostics for `check` and `compile`. A successful
+compilation includes the IR in `ir`. Use `--out` to write the raw IR to a file,
+or omit both options to print it. Exit codes are 0 for executable, 1 for
+rejected or invalid commands, and 2 for admissible but blocked workflows.
 `demo customer-resolution` prints a prose trace; add `--json` for the
 machine-readable recovery trace.
 A model command receives one JSON request on standard input and must return:
