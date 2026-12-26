@@ -96,9 +96,10 @@ async function observe(step, { catalog, providers, environment, executionId, jou
   const recovery = catalog.operations[operation].recovery.mode;
   const input = evaluateRecord(step.input, environment);
   const planned = journal.find("ObservationPlanned", structuralIdentity);
+  const frozenInput = planned ? planned.input : input;
   const committed = journal.find("ObservationCommitted", structuralIdentity);
-  if (planned && (planned.operation !== operation || planned.recovery !== recovery
-      || !isDeepStrictEqual(planned.input, input))) {
+  if (!frozenInput || (planned && (planned.operation !== operation || planned.recovery !== recovery
+      || !isDeepStrictEqual(frozenInput, input)))) {
     throw new RuntimeError("R202_OBSERVATION_PLAN_DRIFT",
       `Observation plan for '${step.label}' changed after planning.`);
   }
@@ -117,7 +118,7 @@ async function observe(step, { catalog, providers, environment, executionId, jou
   if (!planned) {
     journal.append({ type: "ObservationPlanned", structuralIdentity, operation, input, recovery });
   }
-  const output = structuredClone(await handler(structuredClone(planned ? planned.input : input),
+  const output = structuredClone(await handler(structuredClone(frozenInput),
     { executionId, structuralIdentity }));
   if (!isValue(output)) {
     throw new RuntimeError("R301_PROVIDER_RESULT", `Invalid observation result from '${operation}'.`);
@@ -134,6 +135,8 @@ async function executeAction(step, { catalog, providers, environment, executionI
   const providerIdentity = evaluate(step.providerIdentity, environment);
   const input = evaluateRecord(step.input, environment);
   const planned = journal.find("ActionPlanned", structuralIdentity);
+  const frozenInput = planned ? planned.input : input;
+  if (!frozenInput) throw new RuntimeError("R003_JOURNAL", "Missing planned action input.");
   const completed = journal.find("ActionCompleted", structuralIdentity);
   const identity = { structuralIdentity, operation, providerIdentity: planned ? planned.providerIdentity : providerIdentity };
 
@@ -186,7 +189,7 @@ async function executeAction(step, { catalog, providers, environment, executionI
   }
   let output;
   try {
-    output = await handler(structuredClone(planned ? planned.input : input), {
+    output = await handler(structuredClone(frozenInput), {
       executionId, structuralIdentity, providerIdentity: structuredClone(identity.providerIdentity),
     });
   } catch (error) {

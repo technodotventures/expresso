@@ -425,3 +425,26 @@ test("idempotent retries and manual recovery honor the frozen contract", async (
     }
   }
 });
+
+test("synthetic recovery matches structured identities by value and isolates receipts", async () => {
+  const { request, synthetic } = await refundRequest();
+  const action = request.ir.steps.find(step => step.kind === "action");
+  assert.ok(action);
+  action.providerIdentity = {
+    type: "RecordExpression",
+    fields: { id: action.providerIdentity, order: { type: "Reference", path: ["input", "order_id"] } },
+  };
+  await assert.rejects(execute(request), OutcomeUnknownError);
+  const receipt = Object.values(synthetic.inspect().refunds)[0];
+  receipt.amount = -1;
+  const restored = new MemoryJournal(JSON.parse(JSON.stringify(request.journal.snapshot())));
+  await execute({ ...request, journal: restored });
+  assert.equal(synthetic.inspect().dispatches, 1);
+  assert.equal(Object.values(synthetic.inspect().refunds)[0].amount, 250);
+  const context = {
+    executionId: "second", structuralIdentity: "second/action",
+    providerIdentity: { order: input.order_id, id: input.case_id },
+  };
+  assert.throws(() => request.providers["payments.refund"]({ amount: 999 }, context),
+    { code: "R302_IDENTITY_CONFLICT" });
+});
