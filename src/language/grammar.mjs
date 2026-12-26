@@ -34,7 +34,9 @@ export function isRecord(value) {
 export function isJsonData(value, seen = new WeakMap()) {
   if (value === null || typeof value === "string" || typeof value === "boolean") return true;
   if (typeof value === "number") return Number.isFinite(value) && !Object.is(value, -0);
-  if (!isRecord(value) && !Array.isArray(value)) return false;
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) return false;
+  } else if (!isRecord(value)) return false;
   // A reference to an unfinished object is a cycle. Completed objects can be shared.
   const known = seen.get(value);
   if (known !== undefined) return known;

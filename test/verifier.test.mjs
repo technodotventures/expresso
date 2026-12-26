@@ -275,3 +275,15 @@ test("rejects hidden nonportable data instead of emitting an IR that cannot be s
   Object.defineProperty(ast.input, "type", { enumerable: false });
   assert.equal(compile(ast, catalog).ir, null);
 });
+
+test("IR, grant and catalog checks reject getters without invoking them", async () => {
+  const { catalog, compiled: { ir }, parsed: { ast } } = await compileExample();
+  const trap = { get: () => assert.fail("validator invoked an accessor"), enumerable: true };
+  const broken = Object.defineProperty({ ...ir }, "steps", trap);
+  assert.equal(verifyIR(broken, catalog).diagnostics[0]?.code, "I001");
+  const grants = Object.defineProperty(["ai.propose_refund"], "0", trap);
+  assert.equal(verifyIR(ir, catalog, { runtimeGrants: grants }).diagnostics[0]?.code, "I101");
+  const withGetter = Object.defineProperty({ ...catalog }, "operations", trap);
+  assert.equal(verifyProgram(ast, withGetter).diagnostics[0]?.code, "C001");
+  assert.equal(verifyIR(ir, withGetter).diagnostics[0]?.code, "IR_C001");
+});

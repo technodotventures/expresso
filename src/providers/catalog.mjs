@@ -1,5 +1,5 @@
 import { diagnostic, resultFromDiagnostics } from "../core/diagnostics.mjs";
-import { isIdentifier, isNonempty, isPath, isRecord } from "../language/grammar.mjs";
+import { isIdentifier, isJsonData, isNonempty, isPath, isRecord } from "../language/grammar.mjs";
 
 /** @import { Diagnostic } from "../core/diagnostics.mjs" */
 /**
@@ -51,8 +51,8 @@ export function validateCatalog(catalog) {
     diagnostics.push(diagnostic({ code, message, repair }));
   }
 
-  if (!isRecord(catalog)) {
-    report("C001", "Provider catalog must be an object.", "Supply a JSON object.");
+  if (!isRecord(catalog) || !isJsonData(catalog)) {
+    report("C001", "Provider catalog must be a plain JSON object.", "Supply JSON data without accessors or cycles.");
     return resultFromDiagnostics(diagnostics);
   }
   if (catalog.catalogVersion !== "1") {

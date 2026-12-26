@@ -16,7 +16,9 @@ import { checkSource } from "../verifier/source-verifier.mjs";
 
 /** @param {unknown} tasks @returns {asserts tasks is Task[]} */
 function validateTasks(tasks) {
-  if (!Array.isArray(tasks) || tasks.length === 0) throw new Error("Experiment tasks must be a nonempty array.");
+  if (!Array.isArray(tasks) || !isJsonData(tasks) || tasks.length === 0) {
+    throw new Error("Experiment tasks must be a nonempty array of plain JSON data.");
+  }
   const ids = new Set();
   for (const task of tasks) {
     if (!isRecord(task) || !isNonempty(task.id) || !isNonempty(task.surface)

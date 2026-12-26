@@ -18,6 +18,14 @@ function validShape(ir, diagnostics) {
     reject("I001", "IR must be an object.");
     return false;
   }
+  // Do not invoke accessors while diagnosing an untrusted IR.
+  if (!isJsonData(ir)) {
+    const workflow = Object.getOwnPropertyDescriptor(ir, "workflow")?.value;
+    if (isRecord(workflow) && Object.getOwnPropertyDescriptor(workflow, "input")?.value === undefined) {
+      reject("I016", "Missing IR input schema.");
+    } else reject("I001", "IR must contain only JSON data.");
+    return false;
+  }
   if (ir.irVersion !== "1") reject("I002", "Unsupported or missing IR version.");
   const workflow = ir.workflow;
   if (!isRecord(workflow) || !isIdentifier(workflow.name)) {
@@ -70,7 +78,6 @@ function validShape(ir, diagnostics) {
       if (!isNonempty(step.recovery)) reject("I015", `Missing recovery semantics at step ${index}.`);
     }
   }
-  if (!diagnostics.length && !isJsonData(ir)) reject("I001", "IR must contain only JSON data.");
   return diagnostics.length === 0;
 }
 
@@ -92,7 +99,7 @@ export function verifyIR(ir, catalog, { runtimeGrants, requireRuntimeGrants = fa
   })));
 
   if ((requireRuntimeGrants || runtimeGrants !== undefined)
-      && !validGrants(runtimeGrants)) {
+      && (!isJsonData(runtimeGrants) || !validGrants(runtimeGrants))) {
     diagnostics.push(diagnostic({
       code: "I101",
       message: "Trusted host runtime grants must be supplied explicitly.",

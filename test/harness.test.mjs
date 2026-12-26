@@ -152,3 +152,12 @@ test("refuses adapter metadata that cannot be preserved in a JSON experiment rep
     await assert.rejects(runExperiment({ ...suite, adapter }), /metadata must contain only JSON/);
   }
 });
+
+test("preflight rejects dynamic task fields before reading prompts or starting an adapter", async () => {
+  const suite = await loadTasks("experiments/tasks.json");
+  const first = suite.tasks[0];
+  assert.ok(first);
+  Object.defineProperty(first, "prompt", { get: () => assert.fail("read dynamic prompt") });
+  const adapter = { name: "offline", generate: () => assert.fail("unexpected generation") };
+  await assert.rejects(runExperiment({ ...suite, adapter }), /plain JSON/);
+});
