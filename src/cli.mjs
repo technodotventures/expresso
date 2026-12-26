@@ -74,7 +74,7 @@ async function initCommand() {
   } catch (error) {
     if (created) await unlink(workflow);
     if (error instanceof Error && "code" in error && error.code === "EEXIST") {
-      throw new Error(`Refusing to overwrite existing Expresso files in ${directory}.`);
+      throw new Error(`Refusing to overwrite existing Expresso files in ${directory}.`, { cause: error });
     }
     throw error;
   }
@@ -86,16 +86,23 @@ async function compileCommand() {
   const { positional, json, catalog: requested, out } = options(args, ["catalog", "json", "out"]);
   const file = singleFile(positional, "compile");
   const { source, catalog, path, parsed } = await readWorkflow(file, requested, bundled);
-  if (!parsed.ast) return emitResult(parsed, file, json);
+  if (!parsed.ast) {
+    emitResult(parsed, file, json);
+    return;
+  }
   const result = compile(parsed.ast, catalog, { source });
-  if (!result.ir) return emitResult(result, file, json);
+  if (!result.ir) {
+    emitResult(result, file, json);
+    return;
+  }
   if (out) await save(out, result.ir, [file, path]);
-  if (json) return emitResult(result, file, true);
+  if (json) {
+    emitResult(result, file, true);
+    return;
+  }
   if (out) console.log(`Wrote ${resolve(out)}`);
   else console.log(JSON.stringify(result.ir, null, 2));
-  if (result.diagnostics.length) {
-    for (const issue of result.diagnostics) console.error(formatDiagnostic(issue, file));
-  }
+  for (const issue of result.diagnostics) console.error(formatDiagnostic(issue, file));
   process.exitCode = result.executable ? 0 : 2;
 }
 
@@ -103,10 +110,10 @@ async function experimentCommand() {
   const flags = options(args, ["model-command", "max-rounds", "out"]);
   const file = singleFile(flags.positional, "experiment");
   const suite = await loadTasks(file);
-  const command = flags["model-command"];
+  const modelCommand = flags["model-command"];
   const result = await runExperiment({
     ...suite,
-    adapter: command ? commandAdapter(command) : fixtureAdapter(suite.tasksDirectory),
+    adapter: modelCommand ? commandAdapter(modelCommand) : fixtureAdapter(suite.tasksDirectory),
     maxRounds: flags["max-rounds"] === undefined ? undefined : Number(flags["max-rounds"]),
   });
   if (flags.out) {

@@ -214,11 +214,7 @@ class Parser {
   consume(value, message) {
     const token = this.current();
     if (value !== undefined && !this.at(value)) {
-      throw new ParseFailure(diagnostic({
-        code: "P100",
-        message: message ?? `Expected '${value}', found '${token.value}'.`,
-        location: token.location
-      }));
+      this.fail("P100", message ?? `Expected '${value}', found '${token.value}'.`);
     }
     this.index += 1;
     return token;
@@ -226,11 +222,7 @@ class Parser {
   identifier(message = "Expected an identifier.") {
     const token = this.current();
     if (token.type !== "identifier") {
-      throw new ParseFailure(diagnostic({
-        code: "P101",
-        message,
-        location: token.location
-      }));
+      this.fail("P101", message);
     }
     this.index += 1;
     return token;
@@ -244,7 +236,7 @@ class Parser {
     const statements = [];
     while (!this.at("}") && !this.at("<eof>")) {
       if (statements.length && (this.at("input") || this.at("grants"))) {
-        this.fail("P109", "Input and grants must precede workflow statements.");
+        this.fail("P109", "Late workflow declaration.", "Move input and grants before workflow statements.");
       }
       if (this.at("input")) {
         if (input)
@@ -271,24 +263,30 @@ class Parser {
   }
   parseSchemaBlock() {
     const start = this.consume("input");
-    this.consume("{");
-    const fields = Object.create(null);
-    while (!this.at("}")) {
-      const name = this.identifier("Expected an input field name.");
-      if (Object.hasOwn(fields, name.value)) {
-        this.fail("P110", `Duplicate field '${name.value}'.`, "Declare each field once.");
-      }
-      this.consume(":");
+    const fields = this.parseFields((name) => {
       const fieldType = this.identifier("Expected an input field type.");
       if (!fieldTypes.has(fieldType.value)) {
         this.fail("P111", `Unsupported input type '${fieldType.value}'.`, `Use one of ${[...fieldTypes].join(", ")}.`);
       }
-      fields[name.value] = { type: fieldType.value, location: name.location };
+      return { type: fieldType.value, location: name.location };
+    });
+    return { type: "Schema", fields, location: start.location };
+  }
+  parseFields(readValue) {
+    this.consume("{");
+    const fields = new Map;
+    while (!this.at("}")) {
+      const name = this.identifier("Expected a field name.");
+      if (fields.has(name.value)) {
+        this.fail("P110", `Duplicate field '${name.value}'.`, "Declare each field once.");
+      }
+      this.consume(":");
+      fields.set(name.value, readValue(name));
       if (this.at(","))
         this.consume(",");
     }
     this.consume("}");
-    return { type: "Schema", fields, location: start.location };
+    return Object.fromEntries(fields);
   }
   parseGrants() {
     this.consume("grants");
@@ -307,7 +305,7 @@ class Parser {
       return this.parseLet();
     if (this.at("action"))
       return this.parseAction();
-    this.fail("P104", `Unsupported statement '${this.current().value}'.`, "Use let ... = observe, let ... = validate, or action.");
+    return this.fail("P104", `Unsupported statement '${this.current().value}'.`, "Use let ... = observe, let ... = validate, or action.");
   }
   parseLet() {
     const start = this.consume("let");
@@ -317,7 +315,7 @@ class Parser {
       return this.parseObserve(binding, start.location);
     if (this.at("validate"))
       return this.parseValidate(binding, start.location);
-    this.fail("P105", "A let binding must introduce an observation or validation.");
+    return this.fail("P105", "A let binding must introduce an observation or validation.");
   }
   parseObserve(binding, location) {
     this.consume("observe");
@@ -429,24 +427,13 @@ class Parser {
         location: token.location
       };
     }
-    this.fail("P107", `Expected an expression, found '${token.value}'.`);
+    return this.fail("P107", `Expected an expression, found '${token.value}'.`);
   }
   parseRecord() {
     if (++this.depth > maxRecordDepth)
-      this.fail("P113", "Record nesting limit exceeded.");
-    const start = this.consume("{");
-    const fields = Object.create(null);
-    while (!this.at("}")) {
-      const name = this.identifier("Expected a record field name.");
-      if (Object.hasOwn(fields, name.value)) {
-        this.fail("P110", `Duplicate field '${name.value}'.`, "Declare each field once.");
-      }
-      this.consume(":");
-      fields[name.value] = this.parseExpression();
-      if (this.at(","))
-        this.consume(",");
-    }
-    this.consume("}");
+      this.fail("P113", "Record nesting limit exceeded.", `Limit nesting to ${maxRecordDepth} levels.`);
+    const start = this.current();
+    const fields = this.parseFields(() => this.parseExpression());
     this.depth--;
     return { type: "RecordExpression", fields, location: start.location };
   }
@@ -464,11 +451,7 @@ class Parser {
   consumeString(message) {
     const token = this.current();
     if (token.type !== "string") {
-      throw new ParseFailure(diagnostic({
-        code: "P108",
-        message,
-        location: token.location
-      }));
+      this.fail("P108", message);
     }
     this.index += 1;
     return token;

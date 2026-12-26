@@ -22,9 +22,15 @@ export async function demoCommand(args, bundled) {
   const base = resolve(import.meta.dir, "../../examples", example);
   const file = `${base}.expresso`;
   const { parsed, source, catalog } = await readWorkflow(file, bundled, bundled);
-  if (!parsed.ast) return emitResult(parsed, file, json);
+  if (!parsed.ast) {
+    emitResult(parsed, file, json);
+    return;
+  }
   const compiled = compile(parsed.ast, catalog, { source });
-  if (!compiled.ir || !compiled.executable) return emitResult(compiled, file, json);
+  if (!compiled.ir || !compiled.executable) {
+    emitResult(compiled, file, json);
+    return;
+  }
   const input = await Bun.file(`${base}.input.json`).json();
   const synthetic = createSyntheticProviders({
     failAfterRefundOnce: true,

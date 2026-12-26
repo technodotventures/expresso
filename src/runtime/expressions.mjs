@@ -72,4 +72,5 @@ export function evaluate(expression, environment) {
       throw new RuntimeError("R100_VALIDATION_FAILED", "Ordering requires two integers or two strings.");
     }
   }
+  throw new RuntimeError("R001_IR_REJECTED", "Unexpected runtime expression.");
 }

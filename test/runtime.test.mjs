@@ -24,7 +24,7 @@ test("preserves the refund provider identity contract", async () => {
 
 test("recovers one customer resolution without repeating any completed effect", async () => {
   const source = await fixture("examples/customer-resolution.expresso");
-  const input = JSON.parse(
+  const customerInput = JSON.parse(
     await fixture("examples/customer-resolution.input.json"),
   );
   const catalog = await loadCatalog(resolve("providers/catalog.json"));
@@ -39,7 +39,7 @@ test("recovers one customer resolution without repeating any completed effect", 
     failAfterRefundOnce: true,
     proposal: {
       amount: 48,
-      customer_id: input.customer_id,
+      customer_id: customerInput.customer_id,
       reason: "duplicate charge",
     },
   });
@@ -48,7 +48,7 @@ test("recovers one customer resolution without repeating any completed effect", 
     ir: compiled.ir,
     catalog,
     providers: synthetic.providers,
-    input,
+    input: customerInput,
     executionId: "runtime-test-customer-resolution",
     runtimeGrants: [
       "ai.propose_refund",
@@ -295,9 +295,9 @@ async function refundRequest() {
 }
 
 async function pendingRefund() {
-  const fixture = await refundRequest();
-  await assert.rejects(execute(fixture.request), OutcomeUnknownError);
-  return fixture;
+  const pending = await refundRequest();
+  await assert.rejects(execute(pending.request), OutcomeUnknownError);
+  return pending;
 }
 
 test("freezes provider identity at Planned and rejects drift", async () => {
@@ -408,7 +408,7 @@ test("validates input before calling providers and rejects coercion and inherite
 test("idempotent retries and manual recovery honor the frozen contract", async () => {
   for (const mode of ["idempotent_retry", "manual"]) {
     const { request, synthetic } = await refundRequest();
-    const step = request.ir.steps.find(step => step.kind === "action");
+    const step = request.ir.steps.find(candidate => candidate.kind === "action");
     assert.ok(step);
     step.recovery = mode;
     const recovery = request.catalog.operations[step.operation].recovery;

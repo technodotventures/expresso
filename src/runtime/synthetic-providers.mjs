@@ -10,8 +10,13 @@ import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
 function identityKey(identity) {
   if (typeof identity === "string" && !identity.startsWith("@")) return identity;
   return "@" + JSON.stringify(identity, (_, value) => isRecord(value)
-    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+    ? Object.fromEntries(Object.keys(value).toSorted().map(key => [key, value[key]]))
     : value);
+}
+
+/** @param {Map<string, Effect>} store */
+function receipts(store) {
+  return Object.fromEntries(store.entries().map(([key, effect]) => [key, effect.receipt]));
 }
 
 export function createSyntheticProviders({
@@ -76,11 +81,6 @@ export function createSyntheticProviders({
     })),
     "support.lookup_ticket": lookup("tickets"),
   };
-
-  /** @param {Map<string, Effect>} store */
-  function receipts(store) {
-    return Object.fromEntries(store.entries().map(([key, effect]) => [key, effect.receipt]));
-  }
 
   return {
     providers,

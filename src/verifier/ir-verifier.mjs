@@ -65,7 +65,7 @@ function validShape(ir, diagnostics) {
 
   const labels = new Set();
   for (const [index, step] of ir.steps.entries()) {
-    if (!isRecord(step) || !["observe", "validate", "action"].some(kind => step.kind === kind)) {
+    if (!isRecord(step) || (step.kind !== "observe" && step.kind !== "validate" && step.kind !== "action")) {
       reject("I006", `IR step ${index} has an unsupported kind.`);
       continue;
     }
