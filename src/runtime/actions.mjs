@@ -3,7 +3,7 @@ import { isNonempty, isRecord } from "../language/grammar.mjs";
 import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
 import { evaluate, evaluateRecord, isValue } from "./expressions.mjs";
 import { checkExecution } from "./journal.mjs";
-import { providerData, providerHandler, providerOutput, recoveryFor } from "./providers.mjs";
+import { providerData, providerOutput, recoveryFor } from "./providers.mjs";
 
 /** @import { ActionStep } from "../compiler/compile.mjs" */
 /** @import { Journal } from "./journal.mjs" */
@@ -11,7 +11,7 @@ import { providerData, providerHandler, providerOutput, recoveryFor } from "./pr
 
 /** @param {ActionStep} step @param {Run} run */
 export async function executeAction(step, run) {
-  const { catalog, providers, environment, executionId, journal, sites, unplanned } = run;
+  const { catalog, handlerFor, environment, executionId, journal, sites, unplanned } = run;
   const { operation, recovery, structuralSite, label } = step;
   const structuralIdentity = `${executionId}/${structuralSite}`;
   const recoveryOperation = recoveryFor(catalog, operation).operation;
@@ -50,7 +50,7 @@ export async function executeAction(step, run) {
     throw new RuntimeError("R201_MANUAL_RECOVERY", `Action '${label}' requires manual recovery.`, { reason });
   }
   if (planned && recoveryOperation) {
-    const reconcile = providerHandler(providers, recoveryOperation);
+    const reconcile = handlerFor(recoveryOperation);
     let recovered;
     try {
       const response = await reconcile(structuredClone({
@@ -78,12 +78,12 @@ export async function executeAction(step, run) {
   // Check the remaining workflow once, just before the first new dispatch.
   // Completed effects and successful lookups need no action handler on replay.
   for (const next of unplanned) {
-    providerHandler(providers, next.operation);
+    handlerFor(next.operation);
     const lookup = recoveryFor(catalog, next.operation).operation;
-    if (lookup) providerHandler(providers, lookup);
+    if (lookup) handlerFor(lookup);
   }
   unplanned.length = 0;
-  const handler = providerHandler(providers, operation);
+  const handler = handlerFor(operation);
   if (!planned) {
     await journal.append({ type: "ActionPlanned", ...identity, input, recovery,
       ...(recoveryOperation && { recoveryOperation }),

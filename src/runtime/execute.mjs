@@ -5,7 +5,7 @@ import { checkExecution, executionHash, openJournal, readHistory } from "./journ
 import { evaluate, evaluateRecord, validateInput } from "./expressions.mjs";
 import { RuntimeError, snapshot } from "./errors.mjs";
 import { executeAction } from "./actions.mjs";
-import { providerHandler, providerOutput, recoveryFor } from "./providers.mjs";
+import { bindProviders, providerOutput, recoveryFor } from "./providers.mjs";
 
 /** @import { IR, ObservationStep } from "../compiler/compile.mjs" */
 /** @import { Journal } from "./journal.mjs" */
@@ -51,12 +51,12 @@ export async function execute(request) {
     /** @type {Values} */
     const environment = Object.create(null);
     environment.input = input;
-    const providers = { ...request.providers };
+    const handlerFor = bindProviders(request);
     const log = await openJournal(journal, executionId);
     const initial = readHistory(log.entries, executionId, ir.steps);
     const { sites, unplanned } = initial;
     const hash = executionHash(ir, input, catalog);
-    const run = { executionId, journal: log, catalog, providers, environment, sites, unplanned, hash };
+    const run = { executionId, journal: log, catalog, handlerFor, environment, sites, unplanned, hash };
     for (const step of ir.steps) {
       switch (step.kind) {
         case "observe":
@@ -94,7 +94,7 @@ export async function execute(request) {
 }
 
 /** @param {ObservationStep} step @param {Run} run */
-async function observe(step, { catalog, providers, environment, executionId, journal, sites, hash }) {
+async function observe(step, { catalog, handlerFor, environment, executionId, journal, sites, hash }) {
   const { operation, structuralSite } = step;
   const structuralIdentity = `${executionId}/${structuralSite}`;
   const recovery = recoveryFor(catalog, operation).mode;
@@ -113,7 +113,7 @@ async function observe(step, { catalog, providers, environment, executionId, jou
       `Observation '${step.label}' cannot repeat automatically.`, { recovery });
   }
 
-  const handler = providerHandler(providers, operation);
+  const handler = handlerFor(operation);
   if (!planned) {
     await journal.append({ type: "ObservationPlanned", structuralIdentity, operation, input, recovery,
       executionHash: hash });

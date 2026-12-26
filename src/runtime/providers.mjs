@@ -10,7 +10,8 @@ import { isValue } from "./expressions.mjs";
  * @typedef {(input: Values, context: Context) => unknown} Handler
  * @typedef {Record<string, Handler>} Providers
  * @typedef {{ catalog: Catalog, providers: Providers, executionId: string, journal: Journal }} Host
- * @typedef {Host & { environment: Values, sites: Map<string, Site>, hash: string,
+ * @typedef {Omit<Host, "providers"> & { handlerFor: (operation: string) => Handler,
+ *   environment: Values, sites: Map<string, Site>, hash: string,
  *   unplanned: (ActionStep | ObservationStep)[] }} Run
  */
 
@@ -35,12 +36,31 @@ export function recoveryFor(catalog, operation) {
   return contract.recovery;
 }
 
-/** @param {Providers} providers @param {string} operation */
-export function providerHandler(providers, operation) {
-  const handler = providers[operation];
-  if (!Object.hasOwn(providers, operation) || typeof handler !== "function") {
-    throw new RuntimeError("R300_PROVIDER_UNAVAILABLE",
-      `No trusted host implementation exists for '${operation}'.`);
-  }
-  return handler;
+/** @param {Host} host */
+export function bindProviders(host) {
+  // Preserve data properties at load. Resolve lazy handlers once, only when needed.
+  const property = Object.getOwnPropertyDescriptor(host, "providers");
+  /** @type {Providers | undefined} */
+  let source = property?.value;
+  let definitions = source && Object.getOwnPropertyDescriptors(source);
+  /** @type {Map<string, Handler>} */
+  const resolved = new Map();
+
+  /** @param {string} operation @returns {Handler} */
+  return operation => {
+    const cached = resolved.get(operation);
+    if (cached) return cached;
+    if (!definitions) {
+      source = host.providers;
+      definitions = Object.getOwnPropertyDescriptors(source ?? {});
+    }
+    const field = Object.hasOwn(definitions, operation) ? definitions[operation] : undefined;
+    const handler = field?.get ? field.get.call(source) : field?.value;
+    if (typeof handler !== "function") {
+      throw new RuntimeError("R300_PROVIDER_UNAVAILABLE",
+        `No trusted host implementation exists for '${operation}'.`);
+    }
+    resolved.set(operation, handler);
+    return handler;
+  };
 }

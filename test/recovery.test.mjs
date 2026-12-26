@@ -268,3 +268,33 @@ test("requires a durable receipt before later effects, including after a lookup 
     assert.deepEqual(synthetic.inspect().providerDispatches, { refunds: 0, confirmations: 0, tickets: 0 });
   }
 });
+
+test("replay and successful reconciliation do not load disabled provider implementations", async () => {
+  const { request, synthetic } = await pendingRefund();
+  for (const name of ["ai.propose_refund", "payments.refund", "unused"]) {
+    Object.defineProperty(request.providers, name, {
+      enumerable: true,
+      get() { return assert.fail(`Unexpected setup for ${name}`); },
+    });
+  }
+  const resumed = await execute(request);
+  assert.equal(resumed.journal.at(-1)?.recovered, true);
+  Object.defineProperty(request, "providers", { get() { return assert.fail("Completed replay loaded providers"); } });
+  const replay = await execute(request);
+  assert.deepEqual(replay, resumed);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
+});
+
+test("preflight and dispatch use the same handler even if the host changes after load", async () => {
+  const { request, synthetic } = await customerRequest(false);
+  const handler = request.providers["messages.send_confirmation"];
+  let loads = 0;
+  Object.defineProperty(request.providers, "messages.send_confirmation", {
+    get() { loads++; return handler; },
+  });
+  const pending = execute(request);
+  request.providers["support.close_ticket"] = () => assert.fail("dispatch used a replaced handler");
+  await pending;
+  assert.equal(loads, 1);
+  assert.deepEqual(synthetic.inspect().providerDispatches, { refunds: 1, confirmations: 1, tickets: 1 });
+});
