@@ -9,7 +9,9 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 | `P001` | Unterminated string |
 | `P002` | Unsupported operator |
 | `P003` | Unexpected character |
+| `P004`–`P005` | Unsupported escape or unsafe integer |
 | `P100`–`P108` | Invalid or unsupported grammar shape |
+| `P109`–`P113` | Late declaration, duplicate field, invalid type, repeated action property or excessive nesting |
 
 ## Provider catalog
 

@@ -11,6 +11,8 @@ const generatedRoot = resolve(
 const mappings = [
   "src/compiler/compile.mjs",
   "src/core/diagnostics.mjs",
+  "src/language/grammar.mjs",
+  "src/language/model.d.ts",
   "src/language/parser.mjs",
   "src/language/tokenizer.mjs",
   "src/providers/catalog.mjs",

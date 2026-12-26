@@ -1,16 +1,9 @@
 import { createHash } from "node:crypto";
-import { resultFromDiagnostics } from "../core/diagnostics.mjs";
 import { verifyProgram } from "../verifier/source-verifier.mjs";
 
 export function compile(ast, catalog, { source = "" } = {}) {
   const verification = verifyProgram(ast, catalog);
-  if (!verification.ok) {
-    return resultFromDiagnostics(verification.diagnostics, {
-      executable: false,
-      ir: null,
-      analysis: verification.analysis,
-    });
-  }
+  if (!verification.ok) return { ...verification, ir: null };
 
   const ir = {
     irVersion: "1",

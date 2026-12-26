@@ -183,13 +183,13 @@ export function verifyProgram(ast, catalog) {
     }
   }
 
-  return resultFromDiagnostics(diagnostics, {
+  return { ...resultFromDiagnostics(diagnostics),
     analysis: {
       declaredGrants: [...declaredGrants],
       requiredRuntimeGrants: [...requiredRuntimeGrants],
       variables: Object.fromEntries(environment),
     },
-  });
+  };
 }
 
 function checkOperation({

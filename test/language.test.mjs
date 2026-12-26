@@ -29,3 +29,27 @@ test("rejects ambient APIs not present in the whitelist grammar", () => {
   assert.equal(result.ok, false);
   assert.match(result.diagnostics[0].message, /observation or validation/i);
 });
+
+test("requires grammar tokens outside strings and rejects ambiguous declarations", () => {
+  for (const source of [
+    '"workflow" W {}', 'workflow W "{" }', 'workflow W {} "<eof>" workflow X {}',
+    'workflow W { input { id: string id: integer } }',
+    'workflow W { input { id: decimal } }',
+    'workflow W { let x = observe "x" a { id: 1 id: 2 } }',
+    'workflow W { let x = observe "x" a {} grants { a } }',
+    'workflow W { let x = observe "x" a { id: 9007199254740993 } }',
+    String.raw`workflow W { let x = observe "bad\q" a {} }`,
+    ...["identity 1", "recovery manual", "input {}"].map(
+      prop => `workflow W { action "a" a { ${prop} ${prop} } }`,
+    ),
+  ]) assert.equal(parse(source).ok, false, source);
+});
+
+test("preserves record keys and reports deeply nested input without overflowing", () => {
+  const parsed = parse('workflow W { input { __proto__: string } }');
+  assert.ok(parsed.ast);
+  assert.ok(Object.hasOwn(parsed.ast.input.fields, "__proto__"));
+  const deep = "a: {".repeat(5000);
+  const result = parse(`workflow W { let x = observe "o" a { ${deep}`);
+  assert.equal(result.diagnostics[0].code, "P113");
+});

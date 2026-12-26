@@ -1,13 +1,14 @@
+import { comparisons } from "./grammar.mjs";
 import { diagnostic } from "../core/diagnostics.mjs";
 
+/** @import { Location, Token } from "./model.d.ts" */
+const escapes = new Map(Object.entries({ n: "\n", r: "\r", t: "\t", '"': '"', "\\": "\\" }));
 const SINGLE = new Set(["{", "}", "(", ")", ":", ",", "."]);
 const OPERATOR_START = new Set(["=", "!", "<", ">"]);
 
-function location(line, column, offset) {
-  return { line, column, offset };
-}
-
+/** @param {string} source */
 export function tokenize(source) {
+  /** @type {Token[]} */
   const tokens = [];
   const diagnostics = [];
   let offset = 0;
@@ -25,6 +26,7 @@ export function tokenize(source) {
     return char;
   }
 
+  /** @param {Token["type"]} type @param {string} value @param {Location} start */
   function add(type, value, start) {
     tokens.push({ type, value, location: start });
   }
@@ -37,17 +39,12 @@ export function tokenize(source) {
       continue;
     }
 
-    if (char === "/" && source[offset + 1] === "/") {
+    if (char === "#" || (char === "/" && source[offset + 1] === "/")) {
       while (offset < source.length && source[offset] !== "\n") advance();
       continue;
     }
 
-    if (char === "#") {
-      while (offset < source.length && source[offset] !== "\n") advance();
-      continue;
-    }
-
-    const start = location(line, column, offset);
+    const start = { line, column, offset };
 
     if (char === '"') {
       advance();
@@ -60,9 +57,14 @@ export function tokenize(source) {
           break;
         }
         if (current === "\\") {
-          const escaped = advance();
-          const escapes = { n: "\n", r: "\r", t: "\t", '"': '"', "\\": "\\" };
-          value += escapes[escaped] ?? escaped;
+          if (offset === source.length) break;
+          const escaped = escapes.get(advance());
+          if (escaped === undefined) {
+            diagnostics.push(diagnostic({
+              code: "P004", message: "Unsupported string escape.", location: start,
+              repair: "Escape only quotes, backslashes, newlines, returns, or tabs.",
+            }));
+          } else value += escaped;
         } else {
           value += current;
         }
@@ -84,7 +86,12 @@ export function tokenize(source) {
       while (offset < source.length && /[0-9]/.test(source[offset])) {
         value += advance();
       }
-      add("number", Number(value), start);
+      if (!Number.isSafeInteger(Number(value))) {
+        diagnostics.push(diagnostic({
+          code: "P005", message: "Integer exceeds the safe range.", location: start,
+          repair: "Use a safe integer or quote an identifier as a string.",
+        }));
+      } else add("number", value, start);
       continue;
     }
 
@@ -108,7 +115,7 @@ export function tokenize(source) {
     if (OPERATOR_START.has(char)) {
       let value = advance();
       if (source[offset] === "=") value += advance();
-      if (value === "!") {
+      if (value !== "=" && !comparisons.has(value)) {
         diagnostics.push(diagnostic({
           code: "P002",
           message: `Unsupported operator '${value}'.`,
@@ -130,7 +137,7 @@ export function tokenize(source) {
   tokens.push({
     type: "eof",
     value: "<eof>",
-    location: location(line, column, offset),
+    location: { line, column, offset },
   });
   return { tokens, diagnostics };
 }

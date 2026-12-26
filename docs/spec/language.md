@@ -24,8 +24,8 @@ workflow Name {
 }
 ```
 
-`input` and `grants` may each appear once. In v0.1 they must precede statements
-for predictable authoring, although the parser currently accepts either order.
+`input` and `grants` may each appear once, in either order before statements.
+Fields and action properties must be unique. Records nest up to 64 levels.
 
 ## Types
 
@@ -202,7 +202,7 @@ comparison     = "==" | "!=" | "<" | "<=" | ">" | ">=" ;
 path           = identifier ("." identifier)* ;
 ```
 
-The parser accepts action properties in any order but the formatter and examples
+The parser accepts action properties in any order but the examples
 use identity, recovery, input.
 
 ## Diagnostic contract

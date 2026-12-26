@@ -134,9 +134,7 @@ export function verifyIR(
     }
   }
 
-  return resultFromDiagnostics(diagnostics, {
-    analysis: semantic.analysis,
-  });
+  return { ...resultFromDiagnostics(diagnostics), analysis: semantic.analysis };
 }
 
 function irToAst(ir) {
