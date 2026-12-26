@@ -725,3 +725,30 @@ test("manual recovery preserves a durable reason and rejects empty reasons on re
   assert.equal(new OutcomeUnknownError(" ").message, "Provider outcome is unknown.");
   assert.equal(synthetic.inspect().dispatches, 1);
 });
+
+test("scopes journal reads to the requested execution and replays a complete snapshot once", async () => {
+  const { request } = await pendingRefund();
+  await execute(request);
+  const restored = new MemoryJournal(request.journal.snapshot());
+  const id = request.executionId;
+  const first = restored.snapshot(id)[0];
+  assert.ok(first);
+  restored.append({ ...first, structuralIdentity: `${id}/child/Flow/observe:label/action:extra` });
+  first.operation = "changed";
+  assert.deepEqual(restored.snapshot(id), request.journal.snapshot());
+  assert.equal(restored.snapshot(`${id}/child`).length, 1);
+  assert.deepEqual(restored.snapshot("missing"), []);
+  /** @type {(string | undefined)[]} */
+  const reads = [];
+  const journal = {
+    /** @param {string} [executionId] */
+    snapshot(executionId) {
+      reads.push(executionId);
+      return restored.snapshot(executionId);
+    },
+    append() { throw new Error("Unexpected write on replay"); },
+  };
+  const result = await execute({ ...request, journal, providers: {} });
+  assert.deepEqual(result.journal, request.journal.snapshot());
+  assert.deepEqual(reads, [id]);
+});

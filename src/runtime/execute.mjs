@@ -57,7 +57,8 @@ export async function execute(request) {
   running.set(journal, active);
   active.add(executionId);
   try {
-    const { sites, unplanned } = await readHistory(journal, executionId, ir.steps);
+    const initial = await readHistory(journal, executionId, ir.steps);
+    const { sites, unplanned } = initial;
     const run = { executionId, journal, catalog, providers, environment, sites, unplanned };
     for (const step of ir.steps) {
       switch (step.kind) {
@@ -79,7 +80,7 @@ export async function execute(request) {
       }
     }
 
-    const history = await readHistory(journal, executionId, ir.steps);
+    const history = initial.complete ? initial : await readHistory(journal, executionId, ir.steps);
     if (!history.complete) {
       throw new RuntimeError("R003_JOURNAL", "Journal is missing committed events.");
     }
@@ -181,7 +182,7 @@ async function executeAction(step, run) {
     } catch (cause) {
       // A lost acknowledgement can follow a successful commit. Never append after a terminal event.
       const reason = `Action '${label}' returned, but its journal completion was not confirmed.`;
-      const events = await journal.snapshot();
+      const events = await journal.snapshot(executionId);
       if (events.some(event => event.type === "ActionCompleted" && event.structuralIdentity === structuralIdentity)) {
         throw new OutcomeUnknownError(reason, { cause });
       }

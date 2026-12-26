@@ -60,8 +60,10 @@ Planning occurs before dispatch. Observation input and recovery, plus action
 provider identity, input, recovery mode and lookup operation, are immutable.
 The runtime rechecks plans even for committed observations and completed actions.
 Keep the plans with their results when persisting or restoring a journal.
-The host supplies an ordered `snapshot()` and an `append(event)` that resolves
-only after durable commit. Both methods may be asynchronous. Before calling a
+The host supplies an ordered `snapshot(executionId)` and an `append(event)`
+that resolves only after durable commit. Both methods may be asynchronous.
+The in-memory journal indexes each execution and returns detached copies.
+Calling `snapshot()` without an ID returns all entries. Before calling a
 provider the runtime checks that the recorded sites for this execution match
 the workflow in order. Renaming, removing or reordering a planned site fails
 replay. The result contains only the current execution's events, even if the

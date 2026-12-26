@@ -9,17 +9,20 @@ import { RuntimeError, snapshot } from "./errors.mjs";
  *   input?: Values, output?: unknown, recovery?: string, recoveryOperation?: string,
  *   providerIdentity?: unknown, recovered?: boolean, error?: string, reason?: string,
  *   sequence?: number, recordedAt?: string }} Entry
- * @typedef {{ append(entry: Entry): unknown, snapshot(): Entry[] | Promise<Entry[]> }} Journal
+ * @typedef {{ append(entry: Entry): unknown, snapshot(executionId?: string): Entry[] | Promise<Entry[]> }} Journal
  * @typedef {{ plan: Entry, completion?: Entry, reason?: string }} Site
  */
 
 export class MemoryJournal {
   /** @type {Entry[]} */
   #entries;
+  /** @type {Map<string, Entry[]>} */
+  #executions;
 
   /** @param {Entry[]} entries */
   constructor(entries = []) {
     this.#entries = structuredClone(entries);
+    this.#executions = Map.groupBy(this.#entries, owner);
   }
 
   /** @param {Entry} entry */
@@ -29,6 +32,10 @@ export class MemoryJournal {
       sequence: (this.#entries.at(-1)?.sequence ?? this.#entries.length) + 1,
       recordedAt: new Date().toISOString(),
     });
+    const id = owner(frozen);
+    const entries = this.#executions.get(id);
+    if (entries) entries.push(frozen);
+    else this.#executions.set(id, [frozen]);
     this.#entries.push(frozen);
     return structuredClone(frozen);
   }
@@ -40,8 +47,10 @@ export class MemoryJournal {
     return found ? structuredClone(found) : null;
   }
 
-  snapshot() {
-    return structuredClone(this.#entries);
+  /** @param {string} [executionId] */
+  snapshot(executionId) {
+    const entries = executionId === undefined ? this.#entries : this.#executions.get(executionId) ?? [];
+    return structuredClone(entries);
   }
 }
 
@@ -50,17 +59,20 @@ function invalidHistory() {
   throw new RuntimeError("R003_JOURNAL", "Journal events must follow the workflow's provider sites in order.");
 }
 
+/** @param {Entry} entry */
+function owner(entry) {
+  if (typeof entry?.structuralIdentity !== "string") invalidHistory();
+  // IDs can contain slashes, and labels can contain additional site markers.
+  const match = /^(.+?)\/[A-Za-z_][A-Za-z0-9_-]*\/(?:action|observe):/s.exec(entry.structuralIdentity);
+  if (!match?.[1]) invalidHistory();
+  return match[1];
+}
+
 /** @param {Journal} journal @param {string} executionId @param {Step[]} steps */
 export async function readHistory(journal, executionId, steps) {
-  const events = await journal.snapshot();
+  const events = await journal.snapshot(executionId);
   if (!Array.isArray(events)) invalidHistory();
-  const selected = events.filter(entry => {
-    if (typeof entry?.structuralIdentity !== "string") invalidHistory();
-    // Execution IDs may include slashes, and labels may contain further site markers.
-    const owner = /^(.+?)\/[A-Za-z_][A-Za-z0-9_-]*\/(?:action|observe):/s.exec(entry.structuralIdentity);
-    if (!owner) invalidHistory();
-    return owner[1] === executionId;
-  });
+  const selected = events.filter(entry => owner(entry) === executionId);
   const entries = snapshot(selected, "R003_JOURNAL", "Journal entries must be serializable.");
   const ordered = steps.filter(step => step.kind !== "validate");
   /** @type {Map<string, Site>} */
