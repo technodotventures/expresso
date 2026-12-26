@@ -68,7 +68,7 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 | Code | Meaning |
 |---|---|
 | `R001_IR_REJECTED` | Runtime verifier rejected IR |
-| `R002_EXECUTION_ID` | Durable execution ID missing |
+| `R002_EXECUTION_ID` | Durable execution ID missing or ambiguous |
 | `R003_JOURNAL` | Missing or inconsistent journal |
 | `R004_INPUT` | Workflow input violates the declared schema |
 | `R005_IN_PROGRESS` | Concurrent run on the same journal and execution ID |

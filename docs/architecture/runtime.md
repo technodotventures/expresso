@@ -68,7 +68,8 @@ secret redaction, and retention policy.
 
 ## Recovery
 
-For a pending action:
+Before planning a new reconcilable action, the host must have handlers for
+both the action and its lookup. For a pending action:
 
 - `idempotent_retry` redispatches the frozen plan with identical identities;
 - `reconcile` calls the catalog's observation and records a recovered

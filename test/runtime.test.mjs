@@ -448,3 +448,21 @@ test("synthetic recovery matches structured identities by value and isolates rec
   assert.throws(() => request.providers["payments.refund"]({ amount: 999 }, context),
     { code: "R302_IDENTITY_CONFLICT" });
 });
+
+test("requires a lookup handler before planning a reconcilable action", async () => {
+  const { request, synthetic } = await refundRequest();
+  delete request.providers["payments.lookup_refund"];
+  await assert.rejects(execute(request), { code: "R300_PROVIDER_UNAVAILABLE" });
+  assert.equal(synthetic.inspect().dispatches, 0);
+  assert.deepEqual(request.journal.snapshot().map(event => event.type),
+    ["ObservationPlanned", "ObservationCommitted"]);
+});
+
+test("preserves ordinary execution IDs and rejects ambiguous structural prefixes", async () => {
+  const { request } = await refundRequest();
+  request.executionId = "tenant/order%20";
+  await assert.rejects(execute(request), OutcomeUnknownError);
+  assert.ok(request.journal.snapshot()[0].structuralIdentity.startsWith("tenant/order%20/"));
+  request.executionId = "tenant/Flow/action:another";
+  await assert.rejects(execute(request), { code: "R002_EXECUTION_ID" });
+});

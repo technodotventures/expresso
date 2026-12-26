@@ -39,7 +39,8 @@ and stable(provider_identity(a))
 and untainted(provider_identity(a))
 ```
 
-In v0.1, `validate` discharges taint for its entire return value. Future versions
+`validate` discharges its named observation across the entire return value.
+Unvalidated references to other observations are rejected. Future versions
 may require field-sensitive evidence:
 
 ```text
@@ -67,10 +68,11 @@ The current in-memory journal demonstrates ordering but is not crash-durable.
 Structural identity:
 
 ```text
-execution_id / workflow / action_label
+execution_id/workflow/action:label
 ```
 
-is compiler/runtime assigned and independent of line numbers.
+is compiler/runtime assigned and independent of line numbers. Execution IDs
+reserve `/action:` and `/observe:` to keep the site boundary unambiguous.
 
 Provider identity:
 

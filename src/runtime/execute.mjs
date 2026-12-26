@@ -31,8 +31,9 @@ export async function execute(request) {
     throw new RuntimeError("R001_IR_REJECTED", "Runtime verification rejected the workflow IR.",
       verification.diagnostics);
   }
-  if (!isNonempty(executionId)) {
-    throw new RuntimeError("R002_EXECUTION_ID", "executionId is required.");
+  if (!isNonempty(executionId) || /\/(?:observe|action):/.test(executionId)) {
+    throw new RuntimeError("R002_EXECUTION_ID",
+      "Supply a nonempty executionId without the reserved /observe: or /action: site markers.");
   }
   if (!journal || typeof journal.find !== "function" || typeof journal.append !== "function"
       || typeof journal.snapshot !== "function") {
@@ -83,16 +84,10 @@ export async function execute(request) {
   }
 }
 
-/** @param {string} executionId @param {string} site */
-function siteIdentity(executionId, site) {
-  const id = executionId.replaceAll("%", "%25").replaceAll("/", "%2F");
-  return `${id}/${site}`;
-}
-
 /** @param {ObservationStep} step @param {Run} run */
 async function observe(step, { catalog, providers, environment, executionId, journal }) {
   const { operation, structuralSite } = step;
-  const structuralIdentity = siteIdentity(executionId, structuralSite);
+  const structuralIdentity = `${executionId}/${structuralSite}`;
   const recovery = catalog.operations[operation].recovery.mode;
   const input = evaluateRecord(step.input, environment);
   const planned = journal.find("ObservationPlanned", structuralIdentity);
@@ -130,7 +125,7 @@ async function observe(step, { catalog, providers, environment, executionId, jou
 /** @param {ActionStep} step @param {Run} run */
 async function executeAction(step, { catalog, providers, environment, executionId, journal }) {
   const { operation, recovery, structuralSite, label } = step;
-  const structuralIdentity = siteIdentity(executionId, structuralSite);
+  const structuralIdentity = `${executionId}/${structuralSite}`;
   const recoveryOperation = catalog.operations[operation].recovery.operation;
   const providerIdentity = evaluate(step.providerIdentity, environment);
   const input = evaluateRecord(step.input, environment);
@@ -138,10 +133,14 @@ async function executeAction(step, { catalog, providers, environment, executionI
   const frozenInput = planned ? planned.input : input;
   if (!frozenInput) throw new RuntimeError("R003_JOURNAL", "Missing planned action input.");
   const completed = journal.find("ActionCompleted", structuralIdentity);
-  const identity = { structuralIdentity, operation, providerIdentity: planned ? planned.providerIdentity : providerIdentity };
+  const identity = {
+    structuralIdentity, operation,
+    providerIdentity: planned ? planned.providerIdentity : providerIdentity,
+  };
 
   if (planned) {
-    if (planned.operation !== operation || planned.recovery !== recovery) {
+    if (planned.operation !== operation || planned.recovery !== recovery
+        || planned.recoveryOperation !== recoveryOperation) {
       throw new RuntimeError("R204_ACTION_PLAN_DRIFT", `Action plan for '${label}' changed.`);
     }
     if (!isDeepStrictEqual(planned.providerIdentity, providerIdentity)) {
@@ -151,9 +150,6 @@ async function executeAction(step, { catalog, providers, environment, executionI
     if (!isDeepStrictEqual(planned.input, input)) {
       throw new RuntimeError("R205_ACTION_INPUT_DRIFT", `Action input for '${label}' changed.`,
         { planned: planned.input, evaluated: input });
-    }
-    if (planned.recoveryOperation !== recoveryOperation) {
-      throw new RuntimeError("R204_ACTION_PLAN_DRIFT", `Recovery operation for '${label}' changed.`);
     }
   }
   if (completed) {
@@ -185,6 +181,7 @@ async function executeAction(step, { catalog, providers, environment, executionI
 
   const handler = providerHandler(providers, operation);
   if (!planned) {
+    if (recoveryOperation) providerHandler(providers, recoveryOperation);
     journal.append({ type: "ActionPlanned", ...identity, input, recovery, recoveryOperation });
   }
   let output;
