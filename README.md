@@ -54,7 +54,8 @@ bun ci --ignore-scripts
 bun run verify
 ```
 
-To try the published version in an existing project, run the following commands.
+The commands above verify the checkout. The commands below use the latest
+published package, which can differ from `main`.
 
 ```bash
 bunx --bun @technodotventures/expresso init
@@ -62,7 +63,7 @@ bunx --bun @technodotventures/expresso check expresso/refund.expresso
 ```
 
 `init` creates a checked example and a local provider catalog in `expresso/`. It
-will not overwrite either file. The lost-response demo should report one
+will not overwrite either file. Run `bun run demo` in the checkout to see one
 provider dispatch, one external refund, and a journal containing
 `ObservationPlanned`, `ObservationCommitted`, `ActionPlanned`,
 `ActionDispatched`, `ActionOutcomeUnknown`, and `ActionCompleted`.

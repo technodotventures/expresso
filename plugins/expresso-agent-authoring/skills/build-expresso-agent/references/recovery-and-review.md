@@ -2,13 +2,15 @@
 
 ## Recovery modes
 
-Recovery is a provider fact, not a model choice:
+Use the recovery mode supported by the provider contract.
 
-- `idempotent_retry`: redispatch only when provider deduplication for the same
-  identity is evidenced.
-- `reconcile`: query an authoritative observation before any redispatch.
-- `manual`: stop and require an operator to determine the outcome.
-- `unknown`: fail closed; the workflow is not executable.
+- `idempotent_retry` requires evidence of provider deduplication for the same
+  identity.
+- `reconcile` queries an authoritative observation. Only `{ found: false }`
+  permits redispatch. A positive result must include the receipt. An
+  inconclusive lookup leaves the outcome unknown.
+- `manual` requires an operator to determine the outcome.
+- `unknown` blocks execution.
 
 The workflow declaration must exactly match the provider catalog. If evidence
 is absent, keep recovery `unknown` and report the blocked assumption.

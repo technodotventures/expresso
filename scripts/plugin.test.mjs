@@ -115,3 +115,26 @@ test("CLI and bundled checker honor the same catalog precedence and options", as
     }
   }
 });
+
+test("both checkers accept the documented workflows using their bundled catalogs", async () => {
+  const project = await mkdtemp(resolve(tmpdir(), "expresso-docs-"));
+  onTestFinished(() => rm(project, { recursive: true, force: true }));
+  const file = resolve(project, "example.expresso");
+  for (const document of [
+    "README.md",
+    resolve(pluginRoot, "skills/build-expresso-agent/references/language-kernel.md"),
+  ]) {
+    const markdown = await Bun.file(document).text();
+    const examples = [...markdown.matchAll(/^```expresso\r?\n(workflow [\s\S]*?)^```/gm)];
+    assert.ok(examples.length, document);
+    for (const [, source] of examples) {
+      assert.ok(source);
+      await Bun.write(file, source);
+      const args = ["check", file, "--json"];
+      const cli = await runScript([resolve("src/cli.mjs"), ...args], project);
+      const plugin = await runScript([checker, ...args], project);
+      assert.equal(JSON.parse(cli.stdout).executable, true);
+      assert.deepEqual(JSON.parse(plugin.stdout), JSON.parse(cli.stdout));
+    }
+  }
+});

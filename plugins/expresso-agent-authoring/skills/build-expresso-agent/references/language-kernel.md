@@ -1,37 +1,25 @@
 # Expresso language kernel
 
-Each Expresso file contains one workflow.
+Each file contains one workflow. This example uses the bundled synthetic
+catalog. It validates the proposed amount and recipient before issuing a refund.
 
 ```expresso
-workflow Name {
-  input {
-    request_id: string
+workflow RefundCase {
+  input { case_id: string customer_id: string remaining_paid: integer }
+  grants { ai.propose_refund payments.refund payments.lookup_refund }
+
+  let proposal = observe "quote" ai.propose_refund { case_id: input.case_id }
+  let amount = validate proposal {
+    require proposal.customer_id == input.customer_id
+    require proposal.amount > 0
+    require proposal.amount <= input.remaining_paid
+    return proposal.amount
   }
 
-  grants {
-    example.lookup
-    example.change
-  }
-
-  let proposal = observe "lookup" example.lookup {
-    request_id: input.request_id
-  }
-
-  let approved = validate proposal {
-    require proposal.request_id == input.request_id
-    return {
-      request_id: input.request_id
-      value: proposal.value
-    }
-  }
-
-  action "change" example.change {
-    identity approved.request_id
-    recovery manual
-    input {
-      request_id: approved.request_id
-      value: approved.value
-    }
+  action "refund" payments.refund {
+    identity input.case_id
+    recovery reconcile
+    input { refund_id: input.case_id amount: amount customer_id: input.customer_id }
   }
 }
 ```

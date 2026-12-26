@@ -9,11 +9,10 @@ policy, or a real provider adapter.
 
 | Surface | Release | Compatibility |
 | --- | --- | --- |
-| npm package | `@technodotventures/expresso@0.3.x` | Bun 1.5+ |
-| Codex plugin | `expresso@0.3.x` | CLI/compiler `0.3.x` |
-| Claude Code plugin | `expresso@0.3.x` | CLI/compiler `0.3.x` |
+| npm package | `@technodotventures/expresso` at the candidate version | Bun 1.5+ |
+| Codex and Claude Code plugins | `expresso` at the same version | Matching CLI and compiler |
 | Expresso IR | `1` | runtime verifier `1` |
-| Provider catalog | `1` | compiler and plugin bundle `0.3.x` |
+| Provider catalog | `1` | Matching compiler and plugin bundle |
 
 The package, plugin manifests and generated checker must have matching
 versions. `bun run verify` checks their versions and the marketplace paths.
@@ -47,7 +46,8 @@ bun ci --ignore-scripts
 bun run verify
 ```
 
-Require green GitHub checks for Bun on Linux, macOS and Windows. Confirm the
+Require green Bun checks on Linux, macOS and Windows and both Ubuntu
+Node host checks for CLI interoperability. Confirm the
 package contains the CLI, compiler, bundled catalog, examples, experiment
 fixtures, specification, tests, README and license. Keep CI workflows and
 repository release scripts out of the package.
