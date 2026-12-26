@@ -1,80 +1,39 @@
-import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+import metadata from "../package.json" with { type: "json" };
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const generatedRoot = resolve(
+const root = resolve(import.meta.dir, "..");
+const scripts = resolve(root, "plugins/expresso-agent-authoring/skills/build-expresso-agent/scripts");
+const checkOnly = Bun.argv.includes("--check");
+const bundle = await Bun.build({
   root,
-  "plugins/expresso-agent-authoring/skills/build-expresso-agent/scripts/generated",
-);
-const mappings = [
-  "src/compiler/compile.mjs",
-  "src/core/diagnostics.mjs",
-  "src/language/grammar.mjs",
-  "src/language/model.d.ts",
-  "src/language/parser.mjs",
-  "src/language/tokenizer.mjs",
-  "src/providers/catalog.mjs",
-  "src/verifier/provenance.mjs",
-  "src/verifier/source-verifier.mjs",
-  "providers/catalog.json",
-];
-const checkOnly = process.argv.includes("--check");
-const packageMetadata = JSON.parse(
-  await readFile(resolve(root, "package.json"), "utf8"),
-);
-const hashes = {};
+  entrypoints: [resolve(root, "scripts/plugin-entry.mjs")],
+  target: "bun",
+});
+if (!bundle.success) throw new AggregateError(bundle.logs, "Could not bundle the authoring checker.");
+
+const files = new Map([
+  ["expresso.mjs", await bundle.outputs[0].text()],
+  ["generated/providers/catalog.json", await Bun.file(resolve(root, "providers/catalog.json")).text()],
+]);
+const manifest = {
+  compilerPackage: metadata.name,
+  compilerVersion: metadata.version,
+  files: Object.fromEntries(files.entries().map(([path, text]) => [path, Bun.SHA256.hash(text, "hex")])),
+};
+files.set("generated/manifest.json", JSON.stringify(manifest, null, 2) + "\n");
+
 const stale = [];
-
-for (const relativePath of mappings) {
-  const source = await readFile(resolve(root, relativePath));
-  hashes[relativePath] = createHash("sha256").update(source).digest("hex");
-  const destination = resolve(generatedRoot, relativePath);
+for (const [name, expected] of files) {
+  const path = resolve(scripts, name);
   if (checkOnly) {
-    let generated;
-    try {
-      generated = await readFile(destination);
-    } catch {
-      stale.push(relativePath);
-      continue;
-    }
-    if (!source.equals(generated)) stale.push(relativePath);
+    const current = Bun.file(path);
+    if (!await current.exists() || await current.text() !== expected) stale.push(name);
   } else {
-    await mkdir(dirname(destination), { recursive: true });
-    await writeFile(destination, source);
+    await Bun.write(path, expected);
   }
 }
-
-const manifest = `${JSON.stringify({
-  compilerPackage: packageMetadata.name,
-  compilerVersion: packageMetadata.version,
-  files: hashes,
-}, null, 2)}\n`;
-const manifestPath = resolve(generatedRoot, "manifest.json");
-
-if (checkOnly) {
-  let currentManifest = "";
-  try {
-    currentManifest = await readFile(manifestPath, "utf8");
-  } catch {
-    stale.push("manifest.json");
-  }
-  if (currentManifest !== manifest && !stale.includes("manifest.json")) {
-    stale.push("manifest.json");
-  }
-  if (stale.length > 0) {
-    process.stderr.write(
-      `Plugin compiler bundle is stale:\n${stale.join("\n")}\n`,
-    );
-    process.exitCode = 1;
-  } else {
-    process.stdout.write("Plugin compiler bundle matches canonical source.\n");
-  }
-} else {
-  await mkdir(generatedRoot, { recursive: true });
-  await writeFile(manifestPath, manifest, "utf8");
-  process.stdout.write(
-    `Built plugin compiler bundle for ${packageMetadata.name}@${packageMetadata.version}.\n`,
-  );
+for await (const name of new Bun.Glob("generated/**/*").scan({ cwd: scripts, onlyFiles: true, dot: true })) {
+  if (!files.has(name.replaceAll("\\", "/"))) stale.push(name);
 }
+if (stale.length) throw new Error(`Stale plugin files:\n${stale.join("\n")}`);
+console.log(`${checkOnly ? "Verified" : "Built"} checker for ${metadata.name}@${metadata.version}.`);

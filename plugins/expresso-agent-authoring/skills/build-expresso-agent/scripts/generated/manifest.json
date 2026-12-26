@@ -2,15 +2,7 @@
   "compilerPackage": "@technodotventures/expresso",
   "compilerVersion": "0.3.4",
   "files": {
-    "src/compiler/compile.mjs": "8b65a1dd2816181af375d649a8d2b8abdc8f962bc995ea00d5bf10dd6025c000",
-    "src/core/diagnostics.mjs": "16884db76e65cf105a3bb0e5068682b5d3a93e26b69dd81bb8d79a1ac024b055",
-    "src/language/grammar.mjs": "d65396cb94714b5cb9a062c5d7014b31c07fe8887786085e3ba220f2885cc934",
-    "src/language/model.d.ts": "2a46f6acf1ea4cad65869060f2fcc37bc4dd0c79eee490669ad53813d1c2a461",
-    "src/language/parser.mjs": "a6756c51253f2257cb369437d48b3d8539d6d56b8b693dece519f43aa0444bc5",
-    "src/language/tokenizer.mjs": "cac25261013a03966b0c51a10153221a92e7f4c24ef9aff3f825da8627353443",
-    "src/providers/catalog.mjs": "386b911ab7dcc7a2c3cf6c41307311d6beae56cd57754878e20e85c3b43170b3",
-    "src/verifier/provenance.mjs": "bcfd7ffed88065fc8257f1f3184e8f97a01cd674fcee2c6d3ddc0d2e563b3f73",
-    "src/verifier/source-verifier.mjs": "aa101401302aadb4b9156eaa1b1c80fffd0bc4c630034f552cbb73631a8cf21d",
-    "providers/catalog.json": "8ae97b73a0af743916828d0a2c1b545c7ea28766456c0ac027e290c559ec15bc"
+    "expresso.mjs": "6ebe36048b03295cdce651718f2ae5089bc534fa7963929063a555521039577c",
+    "generated/providers/catalog.json": "8ae97b73a0af743916828d0a2c1b545c7ea28766456c0ac027e290c559ec15bc"
   }
 }

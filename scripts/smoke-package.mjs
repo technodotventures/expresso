@@ -39,6 +39,8 @@ try {
   const catalog = await Bun.file(resolve(project, "expresso/providers.json")).json();
   assert.equal(catalog.catalogVersion, "1");
 
+  await $`${bun} test ./test`.cwd(installed).quiet();
+
   const probe = `
     import { execute, parse, verifyIR } from "${pkg.name}";
     import { runExperiment } from "${pkg.name}/harness";

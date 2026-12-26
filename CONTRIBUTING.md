@@ -21,9 +21,13 @@ bun ci --ignore-scripts
 bun run verify
 ```
 
-Use Bun 1.5 or newer. `bun run verify` runs semantic and runtime tests, the
-example workflows, the generated plugin check, and a clean-room npm package
-installation.
+Use the Bun version pinned in `package.json` for reproducible plugin builds.
+Run `bun run build:plugin` when changing checker code or the catalog. Edit
+`scripts/plugin-entry.mjs` for plugin-specific behavior. The checker in the
+plugin directory is generated.
+
+`bun run verify` runs strict TypeScript checks, Oxlint, tests, example
+workflows, plugin verification and an isolated package installation.
 
 Every behavior change should include a focused test that would fail if the
 underlying invariant were broken. Good examples include:

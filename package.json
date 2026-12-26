@@ -16,6 +16,7 @@
     "src/",
     "providers/",
     "examples/",
+    "experiments/",
     "test/",
     "docs/spec/",
     "README.md",
@@ -34,10 +35,11 @@
     "test:package": "bun scripts/smoke-package.mjs",
     "build:plugin": "bun scripts/build-plugin.mjs",
     "check:plugin": "bun scripts/build-plugin.mjs --check",
-    "test:plugin": "bun test ./test/plugin.test.mjs",
+    "test:plugin": "bun test ./scripts/plugin.test.mjs",
     "verify:release-ref": "bun scripts/verify-release-ref.mjs",
-    "verify": "bun run lint && bun test && bun run check && bun run demo && bun run experiment && bun run check:plugin && bun run test:package",
-    "lint": "oxlint --deny-warnings src test scripts plugins"
+    "verify": "bun run typecheck && bun run lint && bun test && bun run check && bun run demo && bun run experiment && bun run check:plugin && bun run test:package",
+    "lint": "oxlint --deny-warnings src test scripts plugins",
+    "typecheck": "tsc --noEmit"
   },
   "engines": {
     "bun": ">=1.5.0"

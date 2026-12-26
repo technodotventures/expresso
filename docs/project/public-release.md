@@ -50,8 +50,8 @@ suite, README, and license, but not workflows or repository-only release
 scripts.
 
 The Codex and Claude Code plugin manifests must pass their platform validators.
-Review the generated manifest and confirm its source hashes match the release
-commit.
+Rebuild with the pinned Bun version and confirm the generated checker and
+catalog match the release manifest.
 
 ## 3. Tag and publish npm
 
