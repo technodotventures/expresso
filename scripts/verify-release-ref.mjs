@@ -1,9 +1,5 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import packageMetadata from "../package.json" with { type: "json" };
 
-const packageMetadata = JSON.parse(
-  await readFile(resolve("package.json"), "utf8"),
-);
 const expectedTag = `v${packageMetadata.version}`;
 const refType = process.env.GITHUB_REF_TYPE;
 const refName = process.env.GITHUB_REF_NAME;

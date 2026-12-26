@@ -1,7 +1,7 @@
 import metadata from "../package.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { runScript } from "./helpers.mjs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { onTestFinished, test } from "bun:test";
@@ -20,10 +20,7 @@ test("initializes and checks a workflow in a blank project", async () => {
   const initialized = await runScript([cli, "init"], project);
   assert.match(initialized.stdout, /Initialized Expresso/);
 
-  const workflow = await readFile(
-    resolve(project, "expresso/refund.expresso"),
-    "utf8",
-  );
+  const workflow = await Bun.file(resolve(project, "expresso/refund.expresso")).text();
   assert.match(workflow, /workflow RefundCustomer/);
 
   const checked = await runScript([cli, "check", "expresso/refund.expresso"], project);

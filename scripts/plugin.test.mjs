@@ -1,7 +1,7 @@
 import metadata from "../package.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { runScript } from "../test/helpers.mjs";
-import { copyFile, cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { copyFile, cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { onTestFinished, test } from "bun:test";
@@ -13,27 +13,12 @@ const checker = resolve(
 );
 
 test("plugin metadata and generated compiler version stay aligned", async () => {
-  const plugin = JSON.parse(
-    await readFile(resolve(pluginRoot, ".codex-plugin/plugin.json"), "utf8"),
-  );
-  const generated = JSON.parse(
-    await readFile(
-      resolve(
-        pluginRoot,
-        "skills/build-expresso-agent/scripts/generated/manifest.json",
-      ),
-      "utf8",
-    ),
-  );
-  const marketplace = JSON.parse(
-    await readFile(resolve(".agents/plugins/marketplace.json"), "utf8"),
-  );
-  const claudePlugin = JSON.parse(
-    await readFile(resolve(pluginRoot, ".claude-plugin/plugin.json"), "utf8"),
-  );
-  const claudeMarketplace = JSON.parse(
-    await readFile(resolve(".claude-plugin/marketplace.json"), "utf8"),
-  );
+  const plugin = await Bun.file(resolve(pluginRoot, ".codex-plugin/plugin.json")).json();
+  const generated = await Bun.file(resolve(pluginRoot,
+    "skills/build-expresso-agent/scripts/generated/manifest.json")).json();
+  const marketplace = await Bun.file(".agents/plugins/marketplace.json").json();
+  const claudePlugin = await Bun.file(resolve(pluginRoot, ".claude-plugin/plugin.json")).json();
+  const claudeMarketplace = await Bun.file(".claude-plugin/marketplace.json").json();
 
   assert.equal(plugin.name, "expresso");
   assert.equal(plugin.version, metadata.version);
@@ -84,9 +69,7 @@ test("Claude marketplace plugin remains self-contained after caching", async () 
   await cp(pluginRoot, cachedPlugin, { recursive: true });
   await cp(resolve("examples"), project, { recursive: true });
 
-  const cachedManifest = JSON.parse(
-    await readFile(resolve(cachedPlugin, ".claude-plugin/plugin.json"), "utf8"),
-  );
+  const cachedManifest = await Bun.file(resolve(cachedPlugin, ".claude-plugin/plugin.json")).json();
   assert.equal(cachedManifest.name, "expresso");
 
   const cachedChecker = resolve(
