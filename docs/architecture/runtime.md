@@ -74,8 +74,13 @@ secret redaction, and retention policy.
 
 ## Recovery
 
-Before planning a new reconcilable action, the host must have handlers for
-both the action and its lookup. For a pending action:
+Before dispatching an action, the runtime checks for handlers for all
+unplanned operations and their lookups. A missing handler for a later step
+can therefore stop execution before the first consequential effect. Replaying
+a completed action or recovering it by lookup does not require its original
+dispatch handler.
+
+For a pending action:
 
 - `idempotent_retry` redispatches the frozen plan with identical identities;
 - `reconcile` calls the catalog's observation and records a recovered

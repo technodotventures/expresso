@@ -9,14 +9,15 @@ export { OutcomeUnknownError, RuntimeError };
 
 /** @import { IR, ActionStep, ObservationStep } from "../compiler/compile.mjs" */
 /** @import { Catalog } from "../providers/catalog.mjs" */
-/** @import { Journal } from "./journal.mjs" */
+/** @import { Journal, Site } from "./journal.mjs" */
 /** @import { Values } from "./expressions.mjs" */
 /**
  * @typedef {{ executionId: string, structuralIdentity: string, providerIdentity?: unknown }} Context
  * @typedef {(input: Values, context: Context) => unknown} Handler
  * @typedef {Record<string, Handler>} Providers
  * @typedef {{ catalog: Catalog, providers: Providers, executionId: string, journal: Journal }} Host
- * @typedef {Host & { environment: Values, sites: Awaited<ReturnType<typeof readHistory>>["sites"] }} Run
+ * @typedef {Host & { environment: Values, sites: Map<string, Site>,
+ *   unplanned: (ActionStep | ObservationStep)[] }} Run
  */
 
 /** @type {WeakMap<Journal, Set<string>>} */
@@ -56,8 +57,8 @@ export async function execute(request) {
   running.set(journal, active);
   active.add(executionId);
   try {
-    const { sites } = await readHistory(journal, executionId, ir.steps);
-    const run = { executionId, journal, catalog, providers, environment, sites };
+    const { sites, unplanned } = await readHistory(journal, executionId, ir.steps);
+    const run = { executionId, journal, catalog, providers, environment, sites, unplanned };
     for (const step of ir.steps) {
       switch (step.kind) {
         case "observe":
@@ -131,7 +132,8 @@ async function observe(step, { catalog, providers, environment, executionId, jou
 }
 
 /** @param {ActionStep} step @param {Run} run */
-async function executeAction(step, { catalog, providers, environment, executionId, journal, sites }) {
+async function executeAction(step, run) {
+  const { catalog, providers, environment, executionId, journal, sites, unplanned } = run;
   const { operation, recovery, structuralSite, label } = step;
   const structuralIdentity = `${executionId}/${structuralSite}`;
   const recoveryOperation = recoveryFor(catalog, operation).operation;
@@ -181,9 +183,16 @@ async function executeAction(step, { catalog, providers, environment, executionI
     }
   }
 
+  // Check the remaining workflow once, just before the first new dispatch.
+  // Completed effects and successful lookups need no action handler on replay.
+  for (const next of unplanned) {
+    providerHandler(providers, next.operation);
+    const lookup = recoveryFor(catalog, next.operation).operation;
+    if (lookup) providerHandler(providers, lookup);
+  }
+  unplanned.length = 0;
   const handler = providerHandler(providers, operation);
   if (!planned) {
-    if (recoveryOperation) providerHandler(providers, recoveryOperation);
     await journal.append({ type: "ActionPlanned", ...identity, input, recovery, recoveryOperation });
   }
   let output;

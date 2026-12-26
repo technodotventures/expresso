@@ -88,5 +88,5 @@ export async function readHistory(journal, executionId, steps) {
     site.completion = entry;
     index++;
   }
-  return { entries, sites, complete: index === ordered.length };
+  return { entries, sites, unplanned: ordered.slice(sites.size), complete: index === ordered.length };
 }

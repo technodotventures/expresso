@@ -22,7 +22,7 @@ test("preserves the refund provider identity contract", async () => {
   );
 });
 
-test("recovers one customer resolution without repeating any completed effect", async () => {
+async function customerRequest(failAfterRefundOnce = true) {
   const source = await fixture("examples/customer-resolution.expresso");
   const customerInput = JSON.parse(
     await fixture("examples/customer-resolution.input.json"),
@@ -36,7 +36,7 @@ test("recovers one customer resolution without repeating any completed effect", 
   assert.ok(compiled.ir);
 
   const synthetic = createSyntheticProviders({
-    failAfterRefundOnce: true,
+    failAfterRefundOnce,
     proposal: {
       amount: 48,
       customer_id: customerInput.customer_id,
@@ -62,6 +62,12 @@ test("recovers one customer resolution without repeating any completed effect", 
     journal,
   };
 
+  return { request, synthetic };
+}
+
+test("recovers one customer resolution without repeating any completed effect", async () => {
+  const { request, synthetic } = await customerRequest();
+  const { journal } = request;
   await assert.rejects(() => execute(request), OutcomeUnknownError);
   assert.deepEqual(synthetic.inspect().providerDispatches, {
     refunds: 1,
@@ -614,4 +620,45 @@ test("synthetic providers reject missing identities and malformed effects withou
   }
   const { refunds, confirmations, tickets } = synthetic.inspect();
   assert.deepEqual([refunds, confirmations, tickets], [{}, {}, {}]);
+});
+
+test("a missing later handler blocks the first effect without blocking recovery", async () => {
+  for (const missing of ["support.close_ticket", "support.lookup_ticket"]) {
+    const { request, synthetic } = await customerRequest(false);
+    delete request.providers[missing];
+    await assert.rejects(execute(request), { code: "R300_PROVIDER_UNAVAILABLE" });
+    assert.deepEqual(synthetic.inspect().providerDispatches, { refunds: 0, confirmations: 0, tickets: 0 });
+    assert.deepEqual(request.journal.snapshot().map(event => event.type),
+      ["ObservationPlanned", "ObservationCommitted"]);
+  }
+  const { request, synthetic } = await customerRequest();
+  await assert.rejects(execute(request), OutcomeUnknownError);
+  delete request.providers["payments.refund"];
+  await execute(request);
+  const replay = await execute({ ...request, providers: {} });
+  assert.equal(replay.status, "completed");
+  assert.deepEqual(synthetic.inspect().providerDispatches, { refunds: 1, confirmations: 1, tickets: 1 });
+});
+
+test("resumes the customer workflow after interruption on either side of every journal write", async () => {
+  for (const afterCommit of [false, true]) {
+    for (let interrupt = 0; interrupt < 8; interrupt++) {
+      const { request, synthetic } = await customerRequest(false);
+      let index = 0;
+      const journal = {
+        snapshot: () => request.journal.snapshot(),
+        /** @param {import("../src/runtime/journal.mjs").Entry} event */
+        append(event) {
+          const stop = index++ === interrupt;
+          if (!stop || afterCommit) request.journal.append(event);
+          if (stop) throw new Error("interrupted");
+        },
+      };
+      await assert.rejects(execute({ ...request, journal }), /interrupted/);
+      request.journal = new MemoryJournal(JSON.parse(JSON.stringify(journal.snapshot())));
+      const result = await execute(request);
+      assert.equal(result.journal.length, 8);
+      assert.deepEqual(synthetic.inspect().providerDispatches, { refunds: 1, confirmations: 1, tickets: 1 });
+    }
+  }
 });
