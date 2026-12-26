@@ -1,4 +1,4 @@
-import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual, types } from "node:util";
 import { isRecord } from "../core/data.mjs";
 import { isNonempty } from "../language/grammar.mjs";
 import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
@@ -54,12 +54,13 @@ export async function executeAction(step, run) {
     const reconcile = handlerFor(recoveryOperation);
     let recovered;
     try {
-      const response = await reconcile(structuredClone({
+      const response = reconcile(structuredClone({
         provider_identity: planned.providerIdentity,
         structural_identity: structuralIdentity,
         original_input: planned.input,
       }), { executionId, structuralIdentity: `${structuralIdentity}/reconcile` });
-      recovered = providerData(response, recoveryOperation);
+      // Awaiting arbitrary objects runs their "then" accessor before validation.
+      recovered = providerData(types.isPromise(response) ? await response : response, recoveryOperation);
     } catch (cause) {
       throw await unknown(`Reconciliation '${recoveryOperation}' did not establish the action's outcome.`, cause);
     }
@@ -93,9 +94,10 @@ export async function executeAction(step, run) {
   await dispatch();
   let output;
   try {
-    output = await handler(structuredClone(frozenInput), {
+    output = handler(structuredClone(frozenInput), {
       executionId, structuralIdentity, providerIdentity: structuredClone(identity.providerIdentity),
     });
+    if (types.isPromise(output)) output = await output;
   } catch (error) {
     if (error instanceof OutcomeUnknownError) throw await unknown(error.message, error);
     try {

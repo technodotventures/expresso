@@ -56,7 +56,8 @@ export function commandAdapter(command) {
       if (!isRecord(response) || typeof response.source !== "string") {
         throw new Error("Model command must return JSON containing a source string.");
       }
-      return { source: response.source, metadata: response.metadata };
+      return Object.hasOwn(response, "metadata") ? { source: response.source, metadata: response.metadata }
+        : response.source;
     },
   };
 }

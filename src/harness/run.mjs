@@ -1,4 +1,5 @@
 import { dirname } from "node:path";
+import { types } from "node:util";
 import { filePath, readText } from "../core/files.mjs";
 import { isJsonData, isRecord } from "../core/data.mjs";
 import { isNonempty } from "../language/grammar.mjs";
@@ -89,13 +90,14 @@ export async function runExperiment({
     let status = "round-limit";
 
     for (let attempt = 1; attempt <= maxRounds; attempt += 1) {
-      const generated = await adapter.generate(structuredClone({ task, attempt, diagnostics, catalog: facts }));
+      const response = adapter.generate(structuredClone({ task, attempt, diagnostics, catalog: facts }));
+      const generated = types.isPromise(response) ? await response : response;
+      if (!isJsonData(generated)) {
+        throw new Error("Adapter response and metadata must contain only JSON data.");
+      }
       const source = typeof generated === "string" ? generated : generated?.source;
       if (typeof source !== "string") throw new Error("Adapter must supply a workflow source string.");
       const modelMetadata = typeof generated === "string" ? undefined : generated.metadata;
-      if (modelMetadata !== undefined && !isJsonData(modelMetadata)) {
-        throw new Error("Adapter metadata must contain only JSON data.");
-      }
       const checked = checkSource(source, contract);
       diagnostics = checked.diagnostics;
       rounds.push({

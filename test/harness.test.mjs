@@ -153,6 +153,17 @@ test("refuses adapter metadata that cannot be preserved in a JSON experiment rep
   }
 });
 
+test("checks synchronous adapter data before reading source or promise accessors", async () => {
+  const suite = await loadTasks("experiments/tasks.json");
+  for (const key of ["then", "source", "metadata"]) {
+    const reply = Object.defineProperty({ source: "workflow Example {}" }, key, {
+      get() { return assert.fail("read dynamic " + key); },
+    });
+    const adapter = { name: "offline", generate: () => reply };
+    await assert.rejects(runExperiment({ ...suite, adapter }), /only JSON data/);
+  }
+});
+
 test("preflight rejects dynamic task fields before reading prompts or starting an adapter", async () => {
   const suite = await loadTasks("experiments/tasks.json");
   const first = suite.tasks[0];

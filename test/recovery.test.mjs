@@ -269,6 +269,36 @@ test("requires a durable receipt before later effects, including after a lookup 
   }
 });
 
+test("synchronous provider data cannot run a then getter or turn a receipt into a redispatch", async () => {
+  let reads = 0;
+  /** @param {string} key */
+  const dynamic = key => Object.defineProperty({ found: true, result: { paid: true } }, key, {
+    get() {
+      reads++;
+      /** @param {(value: {found: boolean}) => void} resolve */
+      return resolve => resolve({ found: false });
+    },
+  });
+  const { request, synthetic } = await pendingRefund();
+  const lookup = request.providers["payments.lookup_refund"];
+  assert.ok(lookup);
+  for (const key of ["then", "found", "result"]) {
+    request.providers["payments.lookup_refund"] = () => dynamic(key);
+    await assert.rejects(execute(request), OutcomeUnknownError);
+  }
+  request.providers["payments.lookup_refund"] = async (...args) => lookup(...args);
+  const recovered = await execute(request);
+  assert.equal(recovered.journal.at(-1)?.recovered, true);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
+  for (const op of ["ai.propose_refund", "payments.refund"]) {
+    const fresh = await customerRequest(false);
+    fresh.request.providers[op] = () => dynamic("then");
+    await assert.rejects(execute(fresh.request), { code: "R301_PROVIDER_RESULT" });
+    assert.equal(fresh.synthetic.inspect().providerDispatches.confirmations, 0);
+  }
+  assert.equal(reads, 0);
+});
+
 test("replay and successful reconciliation do not load disabled provider implementations", async () => {
   const { request, synthetic } = await pendingRefund();
   for (const name of ["ai.propose_refund", "payments.refund", "unused"]) {
