@@ -73,6 +73,7 @@ export function verifyProgram(ast, catalog) {
         add({
           code: "E110",
           message: `Validation references unknown value '${statement.source}'.`,
+          repair: "Name a binding defined before the validation.",
           location: statement.location,
         });
       } else if (!source.tainted) {
@@ -130,12 +131,11 @@ export function verifyProgram(ast, catalog) {
         location: statement.location,
         repair: "Add input { ... } using untainted workflow values.",
       });
-    }
-    if (statement.input && analyze(statement.input).tainted) {
+    } else if (analyze(statement.input).tainted) {
       add({
         code: "E203",
         message: `Observed data reaches action '${statement.label}' without validation.`,
-        location: statement.input?.location ?? statement.location,
+        location: statement.input.location ?? statement.location,
         repair: "Pass the observed value through validate before using it as action input.",
       });
     }
@@ -156,7 +156,10 @@ export function verifyProgram(ast, catalog) {
           ? "Use recovery unknown; execution will remain blocked until provider semantics are established."
           : `Use recovery ${operation.recovery.mode}; do not infer a different provider guarantee.`,
         details: {
-          contractEvidence: operation.recovery.evidence,
+          contractEvidence: {
+            level: operation.recovery.evidence.level,
+            source: operation.recovery.evidence.source,
+          },
         },
       });
     }
@@ -208,6 +211,7 @@ export function verifyProgram(ast, catalog) {
           ? "Call consequential operations only with action."
           : "Call externally determined reads only with observe.",
       });
+      return null;
     }
     if (!declaredGrants.has(statement.operation)) {
       add({

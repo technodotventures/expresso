@@ -2,7 +2,7 @@
   "compilerPackage": "@technodotventures/expresso",
   "compilerVersion": "0.3.4",
   "files": {
-    "expresso.mjs": "c63fba298a4aba448becbfe00103c1d88569e7bb473ea41d9a64248aa51e88a8",
+    "expresso.mjs": "1f5b71d85c09ded882fa9f10a880e308656a523002731d14548e5ca15c01de09",
     "generated/providers/catalog.json": "8ae97b73a0af743916828d0a2c1b545c7ea28766456c0ac027e290c559ec15bc"
   }
 }

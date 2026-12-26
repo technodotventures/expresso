@@ -43,7 +43,11 @@ export function expressionAnalyzer(environment, schema, diagnostics) {
       case "Reference": {
         const [root, field] = expression.path;
         const binding = environment.get(root);
-        if (!binding || (root === "input" && field && !Object.hasOwn(schema.fields, field))) {
+        const invalidInput = root === "input" && field && (
+          !Object.hasOwn(schema.fields, field)
+          || (expression.path.length > 2 && schema.fields[field].type !== "any")
+        );
+        if (!binding || invalidInput) {
           diagnostics.push(diagnostic({
             code: "E110",
             message: `Unknown value '${expression.path.join(".")}'.`,

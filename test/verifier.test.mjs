@@ -155,3 +155,21 @@ test("compiled workflows own their data and survive a JSON round trip", async ()
   assert.ok(Object.hasOwn(restored.workflow.input.fields, "case_id"));
   assert.equal(verifyIR(restored, catalog).executable, true);
 });
+
+test("operation kind errors never suggest an observation mode for an action", async () => {
+  const { source, catalog } = await foundation();
+  const { ast } = parse(source.replaceAll("payments.refund", "ai.propose_refund"));
+  assert.ok(ast);
+  const result = verifyProgram(ast, catalog);
+  assert.deepEqual(result.diagnostics.map(item => item.code), ["E102"]);
+});
+
+test("repair details contain only the provider facts needed for authoring", async () => {
+  const { catalog } = await foundation();
+  Object.assign(catalog.operations["payments.refund"].recovery.evidence, { internal: "omit-this" });
+  const { ast } = parse(await fixture("experiments/fixtures/refund.invalid.expresso"));
+  assert.ok(ast);
+  const result = verifyProgram(ast, catalog);
+  assert.ok(result.diagnostics.some(item => item.code === "E205"));
+  assert.doesNotMatch(JSON.stringify(result.diagnostics), /omit-this/);
+});

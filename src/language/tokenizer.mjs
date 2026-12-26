@@ -17,8 +17,8 @@ export function tokenize(source) {
 
   function advance() {
     const char = source[offset++];
-    if (char === "\n") {
-      line += 1;
+    if (char === "\n" || char === "\r") {
+      if (char !== "\n" || source[offset - 2] !== "\r") line += 1;
       column = 1;
     } else {
       column += 1;
@@ -40,7 +40,7 @@ export function tokenize(source) {
     }
 
     if (char === "#" || (char === "/" && source[offset + 1] === "/")) {
-      while (offset < source.length && source[offset] !== "\n") advance();
+      while (offset < source.length && source[offset] !== "\n" && source[offset] !== "\r") advance();
       continue;
     }
 

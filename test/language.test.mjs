@@ -54,3 +54,11 @@ test("preserves record keys and reports deeply nested input without overflowing"
   const result = parse(`workflow W { let x = observe "o" a { ${deep}`);
   assert.equal(result.diagnostics[0].code, "P113");
 });
+
+test("comments and source locations handle all common line endings", () => {
+  for (const newline of ["\n", "\r", "\r\n"]) {
+    const result = parse(`# comment${newline}workflow W {${newline}invalid }`);
+    assert.equal(result.diagnostics[0].location?.line, 3);
+    assert.equal(result.diagnostics[0].location?.column, 1);
+  }
+});

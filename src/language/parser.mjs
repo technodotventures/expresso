@@ -104,6 +104,7 @@ class Parser {
   /** @template T @param {(name: Token) => T} readValue @returns {Record<string, T>} */
   parseFields(readValue) {
     this.consume("{");
+    /** @type {Map<string, T>} */
     const fields = new Map();
     while (!this.at("}")) {
       const name = this.identifier("Expected a field name.");
@@ -278,7 +279,9 @@ class Parser {
 
   /** @returns {RecordExpression} */
   parseRecord() {
-    if (++this.depth > maxRecordDepth) this.fail("P113", "Record nesting limit exceeded.", `Limit nesting to ${maxRecordDepth} levels.`);
+    if (++this.depth > maxRecordDepth) {
+      this.fail("P113", "Record nesting limit exceeded.", `Limit nesting to ${maxRecordDepth} levels.`);
+    }
     const start = this.current();
     const fields = this.parseFields(() => this.parseExpression());
     this.depth--;
