@@ -1,7 +1,19 @@
-import { createHash } from "node:crypto";
 import { verifyProgram } from "../verifier/source-verifier.mjs";
 
-export function compile(ast, catalog, { source = "" } = {}) {
+/** @import { Workflow, Statement, Expression, RecordExpression } from "../language/model.d.ts" */
+/** @import { Catalog } from "../providers/catalog.mjs" */
+/**
+ * @typedef {{ label: string, structuralSite: string, operation: string, input: RecordExpression }} Site
+ * @typedef {Site & { kind: "action", providerIdentity: Expression, recovery: string }} ActionStep
+ * @typedef {Site & { kind: "observe", bind: string }} ObservationStep
+ * @typedef {{ kind: "validate", bind: string, source: string,
+ *    requirements: Expression[], value: Expression }} ValidationStep
+ * @typedef {ActionStep | ObservationStep | ValidationStep} Step
+ * @typedef {NonNullable<ReturnType<typeof compile>["ir"]>} IR
+ */
+
+/** @param {Workflow} ast @param {Catalog} catalog @param {{ source?: string }} [options] */
+export function compile(ast, catalog, { source } = {}) {
   const verification = verifyProgram(ast, catalog);
   if (!verification.ok) return { ...verification, ir: null };
 
@@ -12,16 +24,17 @@ export function compile(ast, catalog, { source = "" } = {}) {
       input: ast.input,
       declaredGrants: [...ast.grants],
     },
-    sourceHash: createHash("sha256").update(source).digest("hex"),
+    ...(source !== undefined && { sourceHash: Bun.SHA256.hash(source, "hex") }),
     steps: ast.statements.map((statement) => lowerStatement(ast.name, statement)),
   };
 
   return {
     ...verification,
-    ir,
+    ir: structuredClone(ir),
   };
 }
 
+/** @param {string} workflowName @param {Statement} statement @returns {Step} */
 function lowerStatement(workflowName, statement) {
   if (statement.type === "Observe") {
     return {
@@ -42,7 +55,7 @@ function lowerStatement(workflowName, statement) {
       value: statement.value,
     };
   }
-  if (statement.type === "Action") {
+  if (statement.identity && statement.recovery && statement.input) {
     return {
       kind: "action",
       label: statement.label,
@@ -53,5 +66,5 @@ function lowerStatement(workflowName, statement) {
       input: statement.input,
     };
   }
-  throw new Error(`Cannot lower statement type '${statement.type}'.`);
+  throw new Error("Cannot lower an incomplete action.");
 }

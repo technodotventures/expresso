@@ -54,6 +54,7 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 |---|---|
 | `I001`–`I005` | Invalid IR envelope |
 | `I006`–`I015` | Invalid step shape or structural identity |
+| `I016`–`I018` | Invalid schema, validation result or provider input expression |
 | `IR_E…` | Source semantic rule failed during re-verification |
 | `I100` | Trusted host did not grant required operation |
 | `I101` | Trusted host runtime grants were not supplied |

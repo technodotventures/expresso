@@ -7,6 +7,7 @@ test("parses the minimal observe/validate/action program", async () => {
   const source = await fixture("examples/refund.expresso");
   const result = parse(source);
   assert.equal(result.ok, true);
+  assert.ok(result.ast);
   assert.equal(result.ast.name, "RefundCustomer");
   assert.deepEqual(
     result.ast.statements.map((statement) => statement.type),

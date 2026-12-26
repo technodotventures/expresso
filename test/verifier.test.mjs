@@ -7,6 +7,7 @@ import { fixture, foundation } from "./helpers.mjs";
 
 test("accepts a validated, identity-stable action", async () => {
   const { parsed, catalog } = await foundation();
+  assert.ok(parsed.ast);
   const result = verifyProgram(parsed.ast, catalog);
   assert.equal(result.executable, true);
   assert.deepEqual(result.diagnostics, []);
@@ -16,6 +17,7 @@ test("rejects observed action input, observed identity, wrong recovery, and miss
   const source = await fixture("experiments/fixtures/refund.invalid.expresso");
   const { catalog } = await foundation();
   const parsed = parse(source);
+  assert.ok(parsed.ast);
   const result = verifyProgram(parsed.ast, catalog);
   assert.equal(result.ok, false);
   assert.deepEqual(
@@ -33,6 +35,7 @@ test("admits recovery unknown but blocks execution", async () => {
     evidence: { level: "unknown", source: "No provider evidence." },
   };
   const parsed = parse(unknownSource);
+  assert.ok(parsed.ast);
   const result = verifyProgram(parsed.ast, unknownCatalog);
   assert.equal(result.ok, true);
   assert.equal(result.executable, false);
@@ -42,7 +45,9 @@ test("admits recovery unknown but blocks execution", async () => {
 test("runtime IR verifier rejects a removed provider identity", async () => {
   const { catalog, compiled } = await foundation();
   const ir = structuredClone(compiled.ir);
-  ir.steps.find((step) => step.kind === "action").providerIdentity = null;
+  const action = ir.steps.find(step => step.kind === "action");
+  assert.ok(action);
+  Object.assign(action, { providerIdentity: null });
   const result = verifyIR(ir, catalog);
   assert.equal(result.ok, false);
   assert.ok(result.diagnostics.some((item) => item.code === "I014"));
@@ -52,6 +57,7 @@ test("runtime IR verifier catches a tampered observe-to-action flow", async () =
   const { catalog, compiled } = await foundation();
   const ir = structuredClone(compiled.ir);
   const action = ir.steps.find((step) => step.kind === "action");
+  assert.ok(action);
   action.providerIdentity = {
     type: "Reference",
     path: ["proposal", "customer_id"],
@@ -115,4 +121,37 @@ test("rejects shadowing, blank labels, undeclared input and unrelated observatio
     assert.ok(result.diagnostics.some(item => item.code === code), code);
     assert.equal(result.executable, false);
   }
+});
+
+test("checks nested IR shape, literal ranges, paths and schema before semantic analysis", async () => {
+  const { catalog, compiled: { ir } } = await foundation();
+  const [observe, validate, action] = ir.steps;
+  const cycle = { type: "RecordExpression", fields: {} };
+  Object.assign(cycle.fields, { cycle });
+  for (const step of [
+    null, [], { ...observe, input: null }, { ...observe, input: cycle },
+    { ...action, providerIdentity: { type: "Reference", path: "input" } },
+    { ...action, providerIdentity: { type: "Reference", path: [] } },
+    { ...action, providerIdentity: { type: "Literal", value: 1e30 } },
+    { ...action, input: { type: "Literal", value: {} } },
+    { ...validate, requirements: [null] },
+    { ...validate, requirements: [{ type: "BinaryExpression", operator: "+" }] },
+    { ...validate, value: null },
+  ]) {
+    const result = verifyIR({ ...ir, steps: [step] }, catalog);
+    assert.ok(result.diagnostics.some(item => item.code.startsWith('I0')));
+  }
+  for (const input of [undefined, [], { type: "Schema", fields: { id: { type: "float" } } }]) {
+    const result = verifyIR({ ...ir, workflow: { ...ir.workflow, input } }, catalog);
+    assert.equal(result.diagnostics[0].code, "I016");
+  }
+});
+
+test("compiled workflows own their data and survive a JSON round trip", async () => {
+  const { parsed, compiled, catalog } = await foundation();
+  delete parsed.ast.input.fields.case_id;
+  parsed.ast.statements.splice(0);
+  const restored = JSON.parse(JSON.stringify(compiled.ir));
+  assert.ok(Object.hasOwn(restored.workflow.input.fields, "case_id"));
+  assert.equal(verifyIR(restored, catalog).executable, true);
 });

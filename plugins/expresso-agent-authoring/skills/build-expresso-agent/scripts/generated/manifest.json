@@ -2,7 +2,7 @@
   "compilerPackage": "@technodotventures/expresso",
   "compilerVersion": "0.3.4",
   "files": {
-    "src/compiler/compile.mjs": "3a0ceab15073b36840720b3ddfca0a679d814b4d91679bdf09ef46b78876730b",
+    "src/compiler/compile.mjs": "8b65a1dd2816181af375d649a8d2b8abdc8f962bc995ea00d5bf10dd6025c000",
     "src/core/diagnostics.mjs": "16884db76e65cf105a3bb0e5068682b5d3a93e26b69dd81bb8d79a1ac024b055",
     "src/language/grammar.mjs": "d65396cb94714b5cb9a062c5d7014b31c07fe8887786085e3ba220f2885cc934",
     "src/language/model.d.ts": "2a46f6acf1ea4cad65869060f2fcc37bc4dd0c79eee490669ad53813d1c2a461",
