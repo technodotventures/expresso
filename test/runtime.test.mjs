@@ -585,3 +585,25 @@ test("leaves a dispatched action pending if its receipt cannot be recorded", asy
   assert.equal(result.journal.at(-1)?.recovered, true);
   assert.equal(dispatches, 1);
 });
+
+test("synthetic providers reject missing identities and malformed effects without storing receipts", async () => {
+  const { request, synthetic } = await refundRequest();
+  const action = request.ir.steps.find(step => step.kind === "action");
+  assert.ok(action);
+  action.input.fields = {};
+  await assert.rejects(execute(request), { code: "R303_PROVIDER_INPUT" });
+  assert.equal(request.journal.snapshot().at(-1)?.type, "ActionFailed");
+  const context = { executionId: "test", structuralIdentity: "test/action", providerIdentity: "id" };
+  const refund = request.providers["payments.refund"];
+  for (const amount of [-1, 0, 5.5, "100", Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => refund({ amount }, context), { code: "R303_PROVIDER_INPUT" });
+  }
+  for (const providerIdentity of ["  ", {}, undefined, null, []]) {
+    assert.throws(() => refund({ amount: 1 }, { ...context, providerIdentity }), { code: "R303_PROVIDER_INPUT" });
+  }
+  for (const name of ["messages.send_confirmation", "support.close_ticket"]) {
+    assert.throws(() => request.providers[name]({}, context), { code: "R303_PROVIDER_INPUT" });
+  }
+  const { refunds, confirmations, tickets } = synthetic.inspect();
+  assert.deepEqual([refunds, confirmations, tickets], [{}, {}, {}]);
+});

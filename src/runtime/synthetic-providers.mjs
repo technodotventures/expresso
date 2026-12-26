@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { isRecord } from "../language/grammar.mjs";
+import { isNonempty, isRecord } from "../language/grammar.mjs";
+import { isValue } from "./expressions.mjs";
 import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
 
 /** @import { Handler, Providers } from "./execute.mjs" */
@@ -8,6 +9,10 @@ import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
 
 /** @param {unknown} identity */
 function identityKey(identity) {
+  if (!isValue(identity) || (typeof identity === "string" && !isNonempty(identity))
+      || (isRecord(identity) && Object.keys(identity).length === 0)) {
+    throw new RuntimeError("R303_PROVIDER_INPUT", "Expected a nonempty provider identity.");
+  }
   if (typeof identity === "string" && !identity.startsWith("@")) return identity;
   return "@" + JSON.stringify(identity, (_, value) => isRecord(value)
     ? Object.fromEntries(Object.keys(value).toSorted().map(key => [key, value[key]]))
@@ -68,17 +73,22 @@ export function createSyntheticProviders({
   /** @type {Providers} */
   const providers = {
     "ai.propose_refund": () => structuredClone(proposal),
-    "payments.refund": action("refunds", (input, refund_id) => ({
-      refund_id, status: "succeeded", amount: input.amount,
-    })),
+    "payments.refund": action("refunds", ({ amount }, refund_id) => {
+      if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount <= 0) {
+        throw new RuntimeError("R303_PROVIDER_INPUT", "Expected a positive integer refund amount.");
+      }
+      return { refund_id, status: "succeeded", amount };
+    }),
     "payments.lookup_refund": lookup("refunds"),
-    "messages.send_confirmation": action("confirmations", (input, message_id) => ({
-      message_id, status: "sent", customer_id: input.customer_id,
-    })),
+    "messages.send_confirmation": action("confirmations", ({ customer_id }, message_id) => {
+      if (!isNonempty(customer_id)) throw new RuntimeError("R303_PROVIDER_INPUT", "Expected a customer ID.");
+      return { message_id, status: "sent", customer_id };
+    }),
     "messages.lookup_confirmation": lookup("confirmations"),
-    "support.close_ticket": action("tickets", (input, ticket_id) => ({
-      ticket_id, status: "closed", case_id: input.case_id,
-    })),
+    "support.close_ticket": action("tickets", ({ case_id }, ticket_id) => {
+      if (!isNonempty(case_id)) throw new RuntimeError("R303_PROVIDER_INPUT", "Expected a case ID.");
+      return { ticket_id, status: "closed", case_id };
+    }),
     "support.lookup_ticket": lookup("tickets"),
   };
 

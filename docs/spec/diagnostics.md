@@ -85,6 +85,7 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 | `R300_PROVIDER_UNAVAILABLE` | Trusted host has no implementation |
 | `R301_PROVIDER_RESULT` | Invalid provider result or inconclusive reconciliation |
 | `R302_IDENTITY_CONFLICT` | Synthetic provider identity already used with different input |
+| `R303_PROVIDER_INPUT` | Invalid input or identity for a synthetic operation |
 | `R_OUTCOME_UNKNOWN` | Dispatch may have completed; recover on resume |
 
 Changing the meaning of a published code requires an ADR or a new code. Wording
