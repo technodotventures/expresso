@@ -27,7 +27,7 @@ language admissibility, not provider truth or deployment approval.
 4. Reuse provider operations from the supplied catalog. Never invent
    idempotency, reconciliation, retention, or authority guarantees.
 5. Generate one workflow per file. Keep the language surface small and explicit.
-   Version 0.1 has no imports, function calls, loops, concurrency, filesystem,
+   The language has no imports, function calls, loops, concurrency, filesystem,
    network, clock, randomness, or dynamic evaluation.
 6. Validate every changed file:
 
@@ -36,9 +36,12 @@ language admissibility, not provider truth or deployment approval.
    ```
 
    Resolve `<skill-directory>` to the directory containing this `SKILL.md`.
-   Add `--catalog <file>` when the target project supplies its own catalog.
+   Use Bun 1.5 or newer. The checker looks beside the workflow for
+   `providers.json`, then in `expresso/` under the working directory. Use
+   `--catalog <file>` to select a specific catalog.
 7. Repair diagnostics surgically and rerun the checker until it reports
-   `VERIFIED`. Do not weaken a provider contract to make source pass.
+   `VERIFIED`. If recovery is unknown, stop and report the missing evidence.
+   Preserve the provider contract.
 8. Use only synthetic inputs and providers for execution tests. Do not invoke
    production payments, communications, infrastructure, or customer systems.
 9. Return the changed files plus an effect manifest covering observations,

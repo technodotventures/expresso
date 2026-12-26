@@ -1,7 +1,7 @@
 # Support
 
-Expresso is an open-source language, verifier, runtime core, CLI, and Codex
-authoring plugin for consequential agent actions.
+Expresso checks consequential agent actions. Support covers the language,
+verifier, runtime, CLI and authoring plugins for Codex and Claude Code.
 
 - Use [GitHub Issues](https://github.com/technodotventures/expresso/issues) for
   reproducible compiler, CLI, plugin, and synthetic-runtime defects.

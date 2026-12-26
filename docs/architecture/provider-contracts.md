@@ -71,4 +71,4 @@ Metadata alone cannot establish that:
 - provider behavior has not drifted.
 
 Later milestones add customer-run conformance tests and runtime transmission
-evidence. The v0.1 catalog contains synthetic claims only.
+evidence. The bundled catalog contains synthetic claims only.

@@ -1,6 +1,6 @@
 # Expresso language kernel
 
-Expresso version 0.1 contains one workflow per file:
+Each Expresso file contains one workflow.
 
 ```expresso
 workflow Name {
@@ -41,12 +41,14 @@ workflow Name {
 - `observe` obtains an externally determined result. The result is journalled
   before later steps may use it and carries uncertain provenance.
 - `validate` runs deterministic `require` expressions and returns an untainted,
-  stable value when every requirement succeeds.
+  stable value when every requirement succeeds. Validate each observation
+  separately before combining their returned values.
 - `action` requests an external state change. It requires a stable label,
   provider identity, untainted input, a declared grant, and recovery matching
   the provider catalog.
 
-Supported input types are `string`, `integer`, `boolean`, `secret`, and `any`.
+Declare input and grants before the first statement. Use unique bindings and
+field names. Supported input types are `string`, `integer`, `boolean`, `secret`, and `any`.
 Supported values are strings, safe integers, booleans, records, references, and
 comparisons using `==`, `!=`, `<`, `<=`, `>`, or `>=`.
 

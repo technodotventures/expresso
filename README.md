@@ -15,16 +15,11 @@ Its enforced semantics are deliberately small:
 - `action` requests a world-changing effect with structural identity, provider
   identity, recovery semantics, and runtime authority.
 
-Legibility is what those semantics look like. Reliability is what they are
-worth.
+## What Expresso includes
 
-## Current release
-
-Version `0.3.4` is the current public release of the compiler, verifier, runtime
-core, CLI, examples, and Codex and Claude Code authoring plugins. The package is
-available as
-[`@technodotventures/expresso`](https://www.npmjs.com/package/@technodotventures/expresso),
-and every release is verified on Linux, macOS, and Windows before publication.
+The [published package](https://www.npmjs.com/package/@technodotventures/expresso)
+contains the compiler, verifier, runtime, CLI and examples. This checkout also
+builds the authoring checker for Codex and Claude Code.
 
 The runtime is built to enforce a narrow, controlled lane from uncertain
 information to external action. Bundled providers are synthetic conformance
@@ -33,7 +28,7 @@ system, supply a trusted host, isolated credentials, durable journal storage,
 and a provider adapter whose recovery contract has been tested against that
 provider.
 
-The current release includes:
+The toolchain supports the following features.
 
 - a deliberately small, whitelist `.expresso` grammar;
 - source verification with structured, repair-oriented diagnostics;
@@ -52,18 +47,18 @@ the boundary explicit and enforces the path you declare.
 
 ## Try it
 
-Requirements: Bun 1.5 or newer. To verify a repository checkout:
+Use Bun 1.5 or newer. From a checkout, install the locked dependencies and run verification.
 
 ```bash
 bun ci --ignore-scripts
 bun run verify
 ```
 
-A developer can start in an existing project without cloning this repository:
+To try the published version in an existing project, run the following commands.
 
 ```bash
-bunx @technodotventures/expresso init
-bunx @technodotventures/expresso check expresso/refund.expresso
+bunx --bun @technodotventures/expresso init
+bunx --bun @technodotventures/expresso check expresso/refund.expresso
 ```
 
 `init` creates a checked example and a local provider catalog in `expresso/`. It
@@ -190,14 +185,14 @@ repository's Claude Code marketplace:
 ```
 
 The plugin provides the namespaced `/expresso:build-expresso-agent` skill and
-uses the same bundled checker as the Codex plugin. Other-agent integrations are
-not yet distributed. The website must not present another agent as installable
-until its path has a verified artifact and clean-room installation test.
+uses the same bundled checker as the Codex plugin.
 
 ## Repository map
 
 ```text
 src/
+  cli/            file handling, diagnostics and synthetic demos
+  core/           structured diagnostics
   language/       tokenizer and whitelist parser
   verifier/       source and runtime IR verification
   compiler/       source-to-IR lowering
@@ -217,7 +212,7 @@ docs/
   architecture/   verifier, runtime, and trust-zone design
   spec/           language and semantic model
   experiments/    experiment protocol
-  project/        milestones and user-testing plan
+  project/        release runbook and user-testing plan
 ```
 
 ## Design boundary

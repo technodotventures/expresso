@@ -1,8 +1,8 @@
 # Security
 
-The Expresso compiler, verifier, runtime core, CLI, and Codex authoring plugin
-are publicly available. Security reports are welcome across the complete path
-from source verification to provider recovery.
+Please report security issues in the compiler, verifier, runtime, CLI and
+authoring plugins for Codex and Claude Code. Reports are welcome across
+the complete path from source verification to provider recovery.
 
 Bundled provider operations are synthetic conformance fixtures. A production
 deployment must add host isolation, credential custody, durable journal storage,

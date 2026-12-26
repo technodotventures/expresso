@@ -87,9 +87,9 @@ contract says that execution is blocked rather than suggesting a guess.
 
 ## Threat model
 
-The verifier assumes source and IR may be model-generated or malicious. It does
-not assume the catalog, host grant set, provider implementation, or journal are
-untrusted in v0.1. Those trusted inputs become separate verification surfaces in
-later milestones.
+The verifier treats source and IR as untrusted. It checks catalog structure
+and recovery evidence at load time and when callers supply an in-memory
+catalog. The host remains responsible for the truth of those claims, grant
+issuance, provider implementations and journal integrity.
 
 See [ADR-0005](../adr/0005-runtime-reverifies-ir.md).

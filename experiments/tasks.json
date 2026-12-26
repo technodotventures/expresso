@@ -6,7 +6,7 @@
     "catalog": "../providers/catalog.json",
     "attemptFiles": [
       "fixtures/refund.invalid.expresso",
-      "fixtures/refund.valid.expresso"
+      "../examples/refund.expresso"
     ]
   }
 ]

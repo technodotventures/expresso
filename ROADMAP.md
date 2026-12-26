@@ -30,11 +30,11 @@ Shipped in `0.3.x`:
 
 - public npm package shape with an `init` path and bundled provider catalog;
 - clean-room package installation and CLI smoke test;
-- self-contained Codex authoring plugin and marketplace metadata;
+- self-contained authoring plugin and marketplace metadata for Codex and Claude Code;
 - generated-plugin drift detection and plugin validation;
 - runtime authority required before provider dispatch;
 - observation and action plans frozen across ambiguous recovery;
-- Node.js 22/24 verification on Linux, macOS, and Windows;
+- cross-platform verification on Linux, macOS and Windows;
 - tokenless npm trusted publishing with provenance;
 - live npm, GitHub, Codex marketplace, and website installation paths;
 - Apache-2.0 licensing across the repository, package, and plugin.
@@ -55,7 +55,7 @@ Exit criteria:
 - 10 representative workflow tasks;
 - a real model adapter run against all tasks;
 - machine-readable experiment results;
-- repair-round and diagnostic-frequency baselines;
+- repair-round, diagnostic-frequency and repeated-error baselines;
 - recorded hallucination rate for recovery semantics;
 - five developer review sessions;
 - explicit decision on whether to prototype a restricted TypeScript-shaped
@@ -91,7 +91,7 @@ Exit criteria:
 - versioned contract schema;
 - contract signatures or trusted provenance;
 - customer-runnable conformance harness;
-- drift and expiry metadata;
+- drift, test scope, provider version and expiry metadata;
 - one non-production provider sandbox integration;
 - reports that separate verified, asserted, and unknown properties.
 
@@ -123,4 +123,5 @@ These are deliberately out of scope until earlier milestones pass:
 - a public protocol or standards effort;
 - production deployment.
 
-See [milestones.md](docs/project/milestones.md) for GitHub planning detail.
+Use the [experiment protocol](docs/experiments/generate-check-repair.md) and
+[user-testing plan](docs/project/user-testing.md) for the authoring study.

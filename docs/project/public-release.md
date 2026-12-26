@@ -15,8 +15,11 @@ policy, or a real provider adapter.
 | Expresso IR | `1` | runtime verifier `1` |
 | Provider catalog | `1` | compiler and plugin bundle `0.3.x` |
 
-The package version, plugin version, generated plugin manifest, and marketplace
-entry must match. `bun run verify` enforces that relationship.
+The package, plugin manifests and generated checker must have matching
+versions. `bun run verify` checks their versions and the marketplace paths.
+The current checkout requires Bun. Use a new version and tag for publication.
+The release workflow uses the npm CLI only for trusted publication with
+provenance.
 
 ## 1. Confirm owner-controlled setup
 
@@ -44,10 +47,10 @@ bun ci --ignore-scripts
 bun run verify
 ```
 
-Require green GitHub checks for Bun on Linux, macOS and Windows. Review the packed file list and confirm it contains
-the CLI, compiler, bundled catalog, examples, language specification, test
-suite, README, and license, but not workflows or repository-only release
-scripts.
+Require green GitHub checks for Bun on Linux, macOS and Windows. Confirm the
+package contains the CLI, compiler, bundled catalog, examples, experiment
+fixtures, specification, tests, README and license. Keep CI workflows and
+repository release scripts out of the package.
 
 The Codex and Claude Code plugin manifests must pass their platform validators.
 Rebuild with the pinned Bun version and confirm the generated checker and

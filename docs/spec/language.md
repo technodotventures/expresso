@@ -1,7 +1,4 @@
-# Expresso v1 language specification
-
-Status: current specification
-Version: 0.1
+# Expresso language specification
 
 This document specifies the implemented whitelist language. Features not listed
 here do not exist.
@@ -120,7 +117,7 @@ Semantics:
 - it proves that declared checks ran, not that the checks express complete or
   correct business policy.
 
-v0.1 discharges provenance for the returned value as a whole. Field-sensitive
+Validation discharges provenance for the returned value as a whole. Field-sensitive
 evidence policies are deferred.
 
 ## `action`
@@ -184,7 +181,7 @@ runtime rejects missing grants even when the source and IR declare them.
 The implemented grammar is approximately:
 
 ```ebnf
-program        = "workflow" identifier "{" input? grants? statement* "}" ;
+program        = "workflow" identifier "{" (input grants? | grants input?)? statement* "}" ;
 input          = "input" "{" (identifier ":" identifier ","?)* "}" ;
 grants         = "grants" "{" (path ","?)* "}" ;
 statement      = observation | validation | action ;
