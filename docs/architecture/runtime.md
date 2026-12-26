@@ -78,7 +78,11 @@ secret redaction, and retention policy.
 The runtime awaits each write before proceeding. A failed dispatch write
 prevents the provider call. If a completion write fails, the runtime checks
 the journal for a committed completion before recording an unknown outcome.
-A lost acknowledgement must never turn a completed action into a failed one.
+Direct success and failure must follow a dispatch. A completion recovered by
+lookup or by an operator requires a receipt. If the journal goes offline while
+recording an uncertain outcome, the caller still receives
+`OutcomeUnknownError` with both causes. Resume against the durable journal
+when storage is available.
 
 ## Recovery
 

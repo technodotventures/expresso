@@ -752,3 +752,52 @@ test("scopes journal reads to the requested execution and replays a complete sna
   assert.deepEqual(result.journal, request.journal.snapshot());
   assert.deepEqual(reads, [id]);
 });
+
+test("rejects direct completion or failure without dispatch and recovered completion without evidence", async () => {
+  const { request, synthetic } = await pendingRefund();
+  const entries = request.journal.snapshot();
+  const plan = entries.find(event => event.type === "ActionPlanned");
+  assert.ok(plan);
+  for (const event of [
+    { type: "ActionFailed", error: "failure" },
+    { type: "ActionCompleted", recovered: false, output: {} },
+    { type: "ActionCompleted", recovered: true },
+    { type: "ActionCompleted", output: {} },
+  ]) {
+    const journal = new MemoryJournal(entries.slice(0, 3));
+    journal.append({ ...plan, ...event });
+    await assert.rejects(execute({ ...request, journal }), { code: "R003_JOURNAL" });
+  }
+  assert.equal(synthetic.inspect().dispatches, 1);
+});
+
+test("a journal outage after dispatch preserves the unknown outcome and both causes", async () => {
+  for (const failingEvent of ["ActionOutcomeUnknown", "ActionCompleted"]) {
+    const { request } = await refundRequest();
+    const storage = request.journal;
+    const synthetic = createSyntheticProviders({ failAfterRefundOnce: failingEvent === "ActionOutcomeUnknown" });
+    const outage = new Error("journal unavailable");
+    let online = true;
+    const journal = {
+      snapshot() {
+        if (!online) throw outage;
+        return storage.snapshot();
+      },
+      /** @param {import("../src/runtime/journal.mjs").Entry} event */
+      append(event) {
+        if (event.type === failingEvent) {
+          online = false;
+          throw outage;
+        }
+        storage.append(event);
+      },
+    };
+    await assert.rejects(execute({ ...request, providers: synthetic.providers, journal }), error =>
+      error instanceof OutcomeUnknownError && error.cause instanceof AggregateError
+      && error.cause.errors.length === 2 && error.cause.errors[1] === outage);
+    assert.equal(storage.snapshot().at(-1)?.type, "ActionDispatched");
+    const resumed = await execute({ ...request, providers: synthetic.providers });
+    assert.equal(resumed.journal.at(-1)?.recovered, true);
+    assert.equal(synthetic.inspect().dispatches, 1);
+  }
+});

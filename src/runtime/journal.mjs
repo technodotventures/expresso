@@ -10,7 +10,7 @@ import { RuntimeError, snapshot } from "./errors.mjs";
  *   providerIdentity?: unknown, recovered?: boolean, error?: string, reason?: string,
  *   sequence?: number, recordedAt?: string }} Entry
  * @typedef {{ append(entry: Entry): unknown, snapshot(executionId?: string): Entry[] | Promise<Entry[]> }} Journal
- * @typedef {{ plan: Entry, completion?: Entry, reason?: string }} Site
+ * @typedef {{ plan: Entry, last: Entry }} Site
  */
 
 export class MemoryJournal {
@@ -88,30 +88,47 @@ export async function readHistory(journal, executionId, steps) {
     const key = entry.structuralIdentity;
     if (!step || key !== `${executionId}/${step.structuralSite}`) invalidHistory();
     const site = sites.get(key);
-    const action = step.kind === "action";
     if (!site) {
-      if (entry.type !== (action ? "ActionPlanned" : "ObservationPlanned")) invalidHistory();
-      sites.set(key, { plan: entry });
+      if (entry.type !== (step.kind === "action" ? "ActionPlanned" : "ObservationPlanned")) invalidHistory();
+      sites.set(key, { plan: entry, last: entry });
       continue;
     }
     if (entry.operation !== site.plan.operation) invalidHistory();
-    if (action) {
-      if (!isDeepStrictEqual(entry.providerIdentity, site.plan.providerIdentity)) {
-        throw new RuntimeError("R200_IDENTITY_DRIFT", `Inconsistent journal identity for '${step.label}'.`);
-      }
-      if (entry.type === "ActionDispatched" || entry.type === "ActionOutcomeUnknown") {
-        if (entry.recovery !== site.plan.recovery) {
-          throw new RuntimeError("R204_ACTION_PLAN_DRIFT", `Inconsistent recovery for '${step.label}'.`);
-        }
-        if (entry.type === "ActionOutcomeUnknown" && !isNonempty(entry.reason)) invalidHistory();
-        site.reason = entry.type === "ActionOutcomeUnknown" ? entry.reason : undefined;
-        continue;
-      }
-      if (entry.type === "ActionFailed") continue;
-    }
-    if (entry.type !== (action ? "ActionCompleted" : "ObservationCommitted")) invalidHistory();
-    site.completion = entry;
-    index++;
+    if (step.kind === "action") {
+      checkActionEvent(site, entry, step.label);
+    } else if (entry.type !== "ObservationCommitted") invalidHistory();
+    site.last = entry;
+    if (entry.type === "ActionCompleted" || entry.type === "ObservationCommitted") index++;
   }
   return { entries, sites, unplanned: ordered.slice(sites.size), complete: index === ordered.length };
+}
+
+/** @param {Site} site @param {Entry} entry @param {string} label */
+function checkActionEvent({ plan, last }, entry, label) {
+  if (!isDeepStrictEqual(entry.providerIdentity, plan.providerIdentity)) {
+    throw new RuntimeError("R200_IDENTITY_DRIFT", `Inconsistent journal identity for '${label}'.`);
+  }
+  if ((entry.type === "ActionDispatched" || entry.type === "ActionOutcomeUnknown")
+      && entry.recovery !== plan.recovery) {
+    throw new RuntimeError("R204_ACTION_PLAN_DRIFT", `Inconsistent recovery for '${label}'.`);
+  }
+  switch (entry.type) {
+    case "ActionDispatched":
+      if (plan.recovery === "manual" && last !== plan) invalidHistory();
+      break;
+    case "ActionOutcomeUnknown":
+      if (!isNonempty(entry.reason)) invalidHistory();
+      break;
+    case "ActionFailed":
+      if (last.type !== "ActionDispatched" || typeof entry.error !== "string") invalidHistory();
+      break;
+    case "ActionCompleted":
+      if (entry.recovered === true) {
+        if (plan.recovery !== "reconcile" && plan.recovery !== "manual") invalidHistory();
+        if (entry.output == null) invalidHistory();
+      } else if (entry.recovered !== false || last.type !== "ActionDispatched") invalidHistory();
+      break;
+    default:
+      invalidHistory();
+  }
 }

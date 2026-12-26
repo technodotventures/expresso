@@ -101,18 +101,18 @@ async function observe(step, { catalog, providers, environment, executionId, jou
   const structuralIdentity = `${executionId}/${structuralSite}`;
   const recovery = recoveryFor(catalog, operation).mode;
   const input = evaluateRecord(step.input, environment);
-  const { plan: planned, completion: committed } = sites.get(structuralIdentity) ?? {};
+  const { plan: planned, last } = sites.get(structuralIdentity) ?? {};
   const frozenInput = planned ? planned.input : input;
   if (!frozenInput || (planned && (planned.operation !== operation || planned.recovery !== recovery
       || !isDeepStrictEqual(frozenInput, input)))) {
     throw new RuntimeError("R202_OBSERVATION_PLAN_DRIFT",
       `Observation plan for '${step.label}' changed after planning.`);
   }
-  if (committed) {
-    if (!isValue(committed.output)) {
+  if (last?.type === "ObservationCommitted") {
+    if (!isValue(last.output)) {
       throw new RuntimeError("R003_JOURNAL", `Invalid committed observation '${step.label}'.`);
     }
-    return committed.output;
+    return last.output;
   }
   if (planned && recovery !== "repeatable") {
     throw new RuntimeError("R203_OBSERVATION_RECOVERY",
@@ -140,8 +140,7 @@ async function executeAction(step, run) {
   const recoveryOperation = recoveryFor(catalog, operation).operation;
   const providerIdentity = evaluate(step.providerIdentity, environment);
   const input = evaluateRecord(step.input, environment);
-  const site = sites.get(structuralIdentity);
-  const { plan: planned, completion: completed } = site ?? {};
+  const { plan: planned, last } = sites.get(structuralIdentity) ?? {};
   const frozenInput = planned ? planned.input : input;
   if (!frozenInput) throw new RuntimeError("R003_JOURNAL", "Missing planned action input.");
   const identity = {
@@ -163,14 +162,19 @@ async function executeAction(step, run) {
         { planned: planned.input, evaluated: input });
     }
   }
-  if (completed) return;
-  let previousReason = site?.reason;
+  if (last?.type === "ActionCompleted") return;
+  let previousReason = last?.type === "ActionOutcomeUnknown" ? last.reason : undefined;
 
   /** @param {string} reason @param {unknown} [cause] */
   async function unknown(reason, cause) {
     const error = new OutcomeUnknownError(reason, { cause });
-    if (previousReason !== error.message) {
+    if (previousReason === error.message) return error;
+    try {
       await journal.append({ type: "ActionOutcomeUnknown", ...identity, recovery, reason: error.message });
+    } catch (writeError) {
+      throw new OutcomeUnknownError(error.message, {
+        cause: new AggregateError([error, writeError], "Could not persist the unknown outcome."),
+      });
     }
     return error;
   }
@@ -182,10 +186,17 @@ async function executeAction(step, run) {
     } catch (cause) {
       // A lost acknowledgement can follow a successful commit. Never append after a terminal event.
       const reason = `Action '${label}' returned, but its journal completion was not confirmed.`;
-      const events = await journal.snapshot(executionId);
-      if (events.some(event => event.type === "ActionCompleted" && event.structuralIdentity === structuralIdentity)) {
-        throw new OutcomeUnknownError(reason, { cause });
+      let committed;
+      try {
+        const events = await journal.snapshot(executionId);
+        committed = events.some(event =>
+          event.type === "ActionCompleted" && event.structuralIdentity === structuralIdentity);
+      } catch (readError) {
+        throw new OutcomeUnknownError(reason, {
+          cause: new AggregateError([cause, readError], "Could not confirm the journal write."),
+        });
       }
+      if (committed) throw new OutcomeUnknownError(reason, { cause });
       throw await unknown(reason, cause);
     }
   }
