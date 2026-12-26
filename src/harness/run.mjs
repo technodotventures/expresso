@@ -1,5 +1,5 @@
-import { isNonempty, isRecord } from "../language/grammar.mjs";
 import { dirname, resolve } from "node:path";
+import { isNonempty, isRecord } from "../language/grammar.mjs";
 import { loadCatalog } from "../providers/catalog.mjs";
 import { checkSource } from "../verifier/source-verifier.mjs";
 
@@ -38,6 +38,21 @@ export async function loadTasks(path) {
   return { tasks, tasksDirectory: dirname(resolve(path)) };
 }
 
+/** @param {Task[]} tasks @param {string} directory */
+async function prepareTasks(tasks, directory) {
+  validateTasks(tasks);
+  /** @type {Map<string, Promise<Catalog>>} */
+  const catalogs = new Map();
+  return Promise.all(tasks.map(async ({ id, surface, prompt, catalog, attemptFiles }) => {
+    if (surface !== "expresso") return { id, surface };
+    const task = { id, surface, prompt, catalog, attemptFiles: attemptFiles?.slice() };
+    const path = resolve(directory, catalog);
+    const loading = catalogs.get(path) ?? loadCatalog(path);
+    catalogs.set(path, loading);
+    return { id, surface, task, contract: await loading };
+  }));
+}
+
 /** @param {{tasks: Task[], tasksDirectory: string, adapter: Adapter, maxRounds?: number}} options */
 export async function runExperiment({
   tasks,
@@ -48,13 +63,13 @@ export async function runExperiment({
   if (!Number.isSafeInteger(maxRounds) || maxRounds < 1) {
     throw new Error("--max-rounds must be a positive integer.");
   }
-  validateTasks(tasks);
+  const prepared = await prepareTasks(tasks, tasksDirectory);
   const results = [];
-  for (const task of tasks) {
-    if (task.surface !== "expresso") {
+  for (const { id, surface, task, contract } of prepared) {
+    if (!task) {
       results.push({
-        taskId: task.id,
-        surface: task.surface,
+        taskId: id,
+        surface,
         status: "unsupported-surface",
         repairRounds: 0,
         rounds: [],
@@ -62,8 +77,7 @@ export async function runExperiment({
       continue;
     }
 
-    const catalog = await loadCatalog(resolve(tasksDirectory, task.catalog));
-    const facts = catalogForAuthoring(catalog);
+    const facts = catalogForAuthoring(contract);
     const rounds = [];
     /** @type {Diagnostic[]} */
     let diagnostics = [];
@@ -74,7 +88,7 @@ export async function runExperiment({
       const source = typeof generated === "string" ? generated : generated?.source;
       if (typeof source !== "string") throw new Error("Adapter must supply a workflow source string.");
       const modelMetadata = typeof generated === "string" ? undefined : generated.metadata;
-      const checked = checkSource(source, catalog);
+      const checked = checkSource(source, contract);
       diagnostics = checked.diagnostics;
       rounds.push({
         attempt,
@@ -84,15 +98,15 @@ export async function runExperiment({
         diagnostics,
         ...(modelMetadata !== undefined && { modelMetadata: structuredClone(modelMetadata) }),
       });
-      if (checked.ok || diagnostics.some(item => item.code === "B206")) {
+      if (checked.ok || checked.summary.blockers > 0) {
         status = checked.executable ? "verified" : "blocked";
         break;
       }
     }
 
     results.push({
-      taskId: task.id,
-      surface: task.surface,
+      taskId: id,
+      surface,
       adapter: adapter.name,
       status,
       repairRounds: Math.max(0, rounds.length - 1),

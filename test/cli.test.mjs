@@ -156,6 +156,10 @@ test("experiment protects suites, catalogs and fixture inputs from output collis
     const result = await runScript([cli, "experiment", "suite.json", "--out", file], project, 1);
     assert.match(result.stderr, /overwrite input file/);
   }
+  const collision = await runScript([cli, "experiment", "suite.json", "--out", "fixture.expresso",
+    "--model-command", "unused-command"], project, 1);
+  assert.match(collision.stderr, /overwrite input file/);
+  assert.equal(await Bun.file(resolve(project, "fixture.expresso")).text(), "workflow Test {}");
   await runScript([cli, "experiment", "suite.json", "--out", "result.json"], project);
   assert.equal((await Bun.file(resolve(project, "result.json")).json()).totals.verified, 1);
 });

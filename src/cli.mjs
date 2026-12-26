@@ -121,9 +121,7 @@ async function experimentCommand() {
     for (const task of suite.tasks) {
       if (task.surface !== "expresso") continue;
       inputs.push(resolve(suite.tasksDirectory, task.catalog));
-      if (!modelCommand && Array.isArray(task.attemptFiles)) {
-        for (const path of task.attemptFiles) inputs.push(resolve(suite.tasksDirectory, path));
-      }
+      for (const path of task.attemptFiles ?? []) inputs.push(resolve(suite.tasksDirectory, path));
     }
     await protectInputs(flags.out, inputs);
   }

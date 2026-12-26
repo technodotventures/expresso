@@ -104,3 +104,41 @@ test("allows repair when the authoritative catalog supplies a known mode", async
   assert.equal(report.results[0]?.status, "verified");
   assert.deepEqual(report.results[0]?.rounds[0]?.diagnosticCodes, ["E205"]);
 });
+
+test("validates the entire suite before requesting any generation", async () => {
+  const suite = await loadTasks("experiments/tasks.json");
+  const [first] = suite.tasks;
+  assert.ok(first);
+  suite.tasks.push({ ...first, id: "bad", catalog: "missing.json" });
+  let calls = 0;
+  const adapter = { name: "fixture", generate() { calls++; return "workflow Test {}"; } };
+  await assert.rejects(runExperiment({ ...suite, adapter }), { code: "ENOENT" });
+  assert.equal(calls, 0);
+});
+
+test("uses one catalog snapshot throughout a run and keeps unrelated task data private", async () => {
+  const directory = await mkdtemp(resolve(tmpdir(), "expresso-snapshot-"));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const { source, catalog } = await compileExample();
+  const file = resolve(directory, "catalog.json");
+  await Bun.write(file, JSON.stringify(catalog));
+  const tasks = ["one", "two"].map(id => ({
+    id, surface: "expresso", prompt: "Refund", catalog: "catalog.json", privateNote: "omit",
+  }));
+  const result = await runExperiment({
+    tasks, tasksDirectory: directory,
+    adapter: {
+      name: "offline",
+      async generate({ task }) {
+        assert.equal(Object.hasOwn(task, "privateNote"), false);
+        if (task.id === "one") {
+          tasks.pop();
+          await Bun.write(file, "null");
+        }
+        return source;
+      },
+    },
+  });
+  assert.deepEqual(result.results.map(item => item.taskId), ["one", "two"]);
+  assert.equal(result.totals.verified, 2);
+});

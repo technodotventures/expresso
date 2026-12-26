@@ -56,7 +56,9 @@ bun src/cli.mjs experiment experiments/tasks.json \
   --model-command /absolute/path/to/model-adapter
 ```
 
-The executable receives one JSON request on standard input:
+Before starting a command, the runner validates the full task list and loads
+each distinct catalog path once. Tasks in one run use a consistent set of
+provider facts. The executable receives one JSON request on standard input.
 
 ```json
 {
