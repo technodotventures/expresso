@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { isNonempty } from "../language/grammar.mjs";
 import { verifyIR } from "../verifier/ir-verifier.mjs";
-import { readHistory } from "./journal.mjs";
+import { appendEvent, readHistory } from "./journal.mjs";
 import { evaluate, evaluateRecord, validateInput } from "./expressions.mjs";
 import { RuntimeError, snapshot } from "./errors.mjs";
 import { executeAction } from "./actions.mjs";
@@ -108,10 +108,10 @@ async function observe(step, { catalog, providers, environment, executionId, jou
 
   const handler = providerHandler(providers, operation);
   if (!planned) {
-    await journal.append({ type: "ObservationPlanned", structuralIdentity, operation, input, recovery });
+    await appendEvent(journal, { type: "ObservationPlanned", structuralIdentity, operation, input, recovery });
   }
   const result = await handler(structuredClone(frozenInput), { executionId, structuralIdentity });
   const output = providerOutput(result, operation);
-  await journal.append({ type: "ObservationCommitted", structuralIdentity, operation, output });
+  await appendEvent(journal, { type: "ObservationCommitted", structuralIdentity, operation, output });
   return output;
 }

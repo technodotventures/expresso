@@ -19,25 +19,35 @@ export class MemoryJournal {
   #entries;
   /** @type {Map<string, Entry[]>} */
   #executions;
+  #sequence = 0;
 
   /** @param {Entry[]} entries */
   constructor(entries = []) {
-    this.#entries = structuredClone(entries);
+    if (!Array.isArray(entries)) invalidHistory();
+    this.#entries = snapshot(entries, "R003_JOURNAL", "Journal entries must be serializable.");
     this.#executions = Map.groupBy(this.#entries, owner);
+    // A restore may concatenate per-execution snapshots in any order.
+    for (const entry of this.#entries) {
+      if (entry.sequence === undefined) continue;
+      if (!Number.isSafeInteger(entry.sequence) || entry.sequence < 1) invalidHistory();
+      this.#sequence = Math.max(this.#sequence, entry.sequence);
+    }
   }
 
   /** @param {Entry} entry */
   append(entry) {
-    const frozen = structuredClone({
+    if (this.#sequence === Number.MAX_SAFE_INTEGER) invalidHistory();
+    const frozen = snapshot({
       ...entry,
-      sequence: (this.#entries.at(-1)?.sequence ?? this.#entries.length) + 1,
+      sequence: this.#sequence + 1,
       recordedAt: new Date().toISOString(),
-    });
+    }, "R003_JOURNAL", "Journal entries must be serializable.");
     const id = owner(frozen);
     const entries = this.#executions.get(id);
     if (entries) entries.push(frozen);
     else this.#executions.set(id, [frozen]);
     this.#entries.push(frozen);
+    this.#sequence = frozen.sequence;
     return structuredClone(frozen);
   }
 
@@ -46,6 +56,12 @@ export class MemoryJournal {
     const entries = executionId === undefined ? this.#entries : this.#executions.get(executionId) ?? [];
     return structuredClone(entries);
   }
+}
+
+/** @param {Journal} journal @param {Entry} entry */
+export function appendEvent(journal, entry) {
+  // Storage adapters may redact or annotate the object they receive.
+  return journal.append(structuredClone(entry));
 }
 
 /** @returns {never} */

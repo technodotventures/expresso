@@ -255,3 +255,33 @@ test("a journal outage after dispatch preserves the unknown outcome and both cau
     assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
   }
 });
+
+test("continues above the highest sequence when restoring grouped execution histories", async () => {
+  const { request, synthetic } = await pendingRefund();
+  const entries = request.journal.snapshot();
+  const other = entries.map(entry => ({ ...entry, structuralIdentity: "other/" + entry.structuralIdentity }));
+  for (const entry of entries) entry.sequence = (entry.sequence ?? 0) + 100;
+  const journal = new MemoryJournal([...entries, ...other]);
+  const resumed = await execute({ ...request, journal });
+  assert.equal(resumed.journal.at(-1)?.sequence, 106);
+  await execute({ ...request, journal, providers: {} });
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
+});
+
+test("storage callbacks cannot rewrite the observed result or the planned provider request", async () => {
+  const { request, synthetic } = await customerRequest(false);
+  const journal = {
+    snapshot: () => request.journal.snapshot(),
+    /** @param {import("../src/runtime/journal.mjs").Entry} event */
+    append(event) {
+      request.journal.append(event);
+      if (event.input) event.input.amount = 50000;
+      if (event.output && typeof event.output === "object") Object.assign(event.output, { amount: 100 });
+    },
+  };
+  const result = await execute({ ...request, journal });
+  assert.equal(Object.values(synthetic.inspect().refunds)[0]?.amount, 48);
+  const replay = await execute({ ...request, providers: {} });
+  assert.deepEqual(result.values, replay.values);
+  assert.deepEqual(result.journal, replay.journal);
+});

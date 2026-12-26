@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { isNonempty, isRecord } from "../language/grammar.mjs";
 import { OutcomeUnknownError, RuntimeError, snapshot } from "./errors.mjs";
 import { evaluate, evaluateRecord, isValue } from "./expressions.mjs";
+import { appendEvent } from "./journal.mjs";
 import { providerHandler, providerOutput, recoveryFor } from "./providers.mjs";
 
 /** @import { ActionStep } from "../compiler/compile.mjs" */
@@ -82,7 +83,7 @@ export async function executeAction(step, run) {
   unplanned.length = 0;
   const handler = providerHandler(providers, operation);
   if (!planned) {
-    await journal.append({ type: "ActionPlanned", ...identity, input, recovery, recoveryOperation });
+    await appendEvent(journal, { type: "ActionPlanned", ...identity, input, recovery, recoveryOperation });
   }
   await dispatch();
   let output;
@@ -93,7 +94,7 @@ export async function executeAction(step, run) {
   } catch (error) {
     if (error instanceof OutcomeUnknownError) throw await unknown(error.message, error);
     try {
-      await journal.append({ type: "ActionFailed", ...identity,
+      await appendEvent(journal, { type: "ActionFailed", ...identity,
         error: error instanceof Error ? error.message : String(error) });
     } catch (writeError) {
       throw new RuntimeError("R003_JOURNAL", `Could not record the failure of '${operation}'.`, undefined,
@@ -119,7 +120,7 @@ export async function executeAction(step, run) {
  */
 function actionEvents(journal, executionId, { label, recovery }, identity, previousReason) {
   async function dispatch() {
-    await journal.append({ type: "ActionDispatched", ...identity, recovery });
+    await appendEvent(journal, { type: "ActionDispatched", ...identity, recovery });
     previousReason = undefined;
   }
 
@@ -128,7 +129,7 @@ function actionEvents(journal, executionId, { label, recovery }, identity, previ
     const error = new OutcomeUnknownError(reason, { cause });
     if (previousReason === error.message) return error;
     try {
-      await journal.append({ type: "ActionOutcomeUnknown", ...identity, recovery, reason: error.message });
+      await appendEvent(journal, { type: "ActionOutcomeUnknown", ...identity, recovery, reason: error.message });
     } catch (writeError) {
       throw new OutcomeUnknownError(error.message, {
         cause: new AggregateError([error, writeError], "Could not persist the unknown outcome."),
@@ -140,7 +141,7 @@ function actionEvents(journal, executionId, { label, recovery }, identity, previ
   /** @param {unknown} output @param {boolean} recovered */
   async function complete(output, recovered) {
     try {
-      await journal.append({ type: "ActionCompleted", ...identity, recovered, output });
+      await appendEvent(journal, { type: "ActionCompleted", ...identity, recovered, output });
     } catch (cause) {
       // A lost acknowledgement can follow a successful commit. Never append after a terminal event.
       const reason = `Action '${label}' returned, but its journal completion was not confirmed.`;
