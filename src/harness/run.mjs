@@ -1,21 +1,51 @@
-import { readFile } from "node:fs/promises";
+import { isNonempty, isRecord } from "../language/grammar.mjs";
 import { dirname, resolve } from "node:path";
 import { parse } from "../language/parser.mjs";
 import { loadCatalog } from "../providers/catalog.mjs";
 import { verifyProgram } from "../verifier/source-verifier.mjs";
 
+/** @import { Catalog } from "../providers/catalog.mjs" */
+/** @import { Diagnostic } from "../core/diagnostics.mjs" */
+/**
+ * @typedef {{ id: string, surface: string, prompt: string, catalog: string, attemptFiles?: string[] }} Task
+ * @typedef {{ task: Task, attempt: number, diagnostics: Diagnostic[], catalog: Catalog }} Request
+ * @typedef {string | { source: string, metadata?: unknown }} Generation
+ * @typedef {{ name: string, generate: (request: Request) => Generation | Promise<Generation> }} Adapter
+ * @typedef {{ status: string, repairRounds: number, rounds: { diagnosticCodes: string[] }[] }} Measurement
+ */
+
+/** @param {unknown} tasks @returns {asserts tasks is Task[]} */
+function validateTasks(tasks) {
+  if (!Array.isArray(tasks) || tasks.length === 0) throw new Error("Experiment tasks must be a nonempty array.");
+  const ids = new Set();
+  for (const task of tasks) {
+    if (!isRecord(task) || !isNonempty(task.id) || !isNonempty(task.surface)
+        || (task.surface === "expresso" && (!isNonempty(task.prompt) || !isNonempty(task.catalog)))) {
+      throw new Error("Each Expresso task requires an id, surface, prompt and catalog.");
+    }
+    if (ids.has(task.id)) throw new Error(`Duplicate task id '${task.id}'.`);
+    ids.add(task.id);
+  }
+}
+
+/** @param {string} path */
 export async function loadTasks(path) {
-  const tasks = JSON.parse(await readFile(path, "utf8"));
-  if (!Array.isArray(tasks)) throw new Error("Experiment tasks must be an array.");
+  const tasks = await Bun.file(path).json();
+  validateTasks(tasks);
   return { tasks, tasksDirectory: dirname(resolve(path)) };
 }
 
+/** @param {{tasks: Task[], tasksDirectory: string, adapter: Adapter, maxRounds?: number}} options */
 export async function runExperiment({
   tasks,
   tasksDirectory,
   adapter,
   maxRounds = 4,
 }) {
+  if (!Number.isSafeInteger(maxRounds) || maxRounds < 1) {
+    throw new Error("--max-rounds must be a positive integer.");
+  }
+  validateTasks(tasks);
   const results = [];
   for (const task of tasks) {
     if (task.surface !== "expresso") {
@@ -23,29 +53,27 @@ export async function runExperiment({
         taskId: task.id,
         surface: task.surface,
         status: "unsupported-surface",
+        repairRounds: 0,
         rounds: [],
       });
       continue;
     }
 
     const catalog = await loadCatalog(resolve(tasksDirectory, task.catalog));
+    const facts = catalogForAuthoring(catalog);
     const rounds = [];
+    /** @type {Diagnostic[]} */
     let diagnostics = [];
     let status = "round-limit";
 
     for (let attempt = 1; attempt <= maxRounds; attempt += 1) {
-      const generated = await adapter.generate({
-        task: structuredClone(task),
-        attempt,
-        diagnostics,
-        catalog: catalogForAuthoring(catalog),
-      });
+      const generated = await adapter.generate(structuredClone({ task, attempt, diagnostics, catalog: facts }));
       const source = typeof generated === "string" ? generated : generated.source;
       const modelMetadata = typeof generated === "string"
         ? undefined
         : generated.metadata;
       const parsed = parse(source);
-      const checked = parsed.ok
+      const checked = parsed.ast
         ? verifyProgram(parsed.ast, catalog)
         : parsed;
       diagnostics = checked.diagnostics;
@@ -57,8 +85,8 @@ export async function runExperiment({
         diagnostics,
         ...(modelMetadata ? { modelMetadata } : {}),
       });
-      if (checked.executable) {
-        status = "verified";
+      if (checked.ok) {
+        status = checked.executable ? "verified" : "blocked";
         break;
       }
     }
@@ -81,6 +109,7 @@ export async function runExperiment({
   };
 }
 
+/** @param {Catalog} catalog @returns {Catalog} */
 function catalogForAuthoring(catalog) {
   return {
     catalogVersion: catalog.catalogVersion,
@@ -90,16 +119,29 @@ function catalogForAuthoring(catalog) {
         {
           kind: operation.kind,
           capability: operation.capability,
-          providerIdentity: operation.providerIdentity,
-          recovery: operation.recovery,
+          providerIdentity: operation.providerIdentity && {
+            field: operation.providerIdentity.field,
+            source: operation.providerIdentity.source,
+            transmittedAs: operation.providerIdentity.transmittedAs,
+          },
+          recovery: {
+            mode: operation.recovery.mode,
+            operation: operation.recovery.operation,
+            evidence: {
+              level: operation.recovery.evidence.level,
+              source: operation.recovery.evidence.source,
+            },
+          },
         },
       ]),
     ),
   };
 }
 
+/** @param {Measurement[]} results */
 function summarize(results) {
   const verified = results.filter((item) => item.status === "verified");
+  /** @type {Record<string, number>} */
   const diagnosticFrequency = {};
   for (const result of results) {
     for (const round of result.rounds) {
@@ -111,7 +153,7 @@ function summarize(results) {
   return {
     tasks: results.length,
     verified: verified.length,
-    verificationRate: results.length === 0 ? 0 : verified.length / results.length,
+    verificationRate: verified.length / results.length,
     meanRepairRounds: verified.length === 0
       ? null
       : verified.reduce((sum, item) => sum + item.repairRounds, 0) / verified.length,

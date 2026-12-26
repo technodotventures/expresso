@@ -94,7 +94,10 @@ It returns:
 }
 ```
 
-The harness uses direct process spawning with no shell. Adapters must not log
+The harness sends only the task ID, surface, prompt, attempt number, prior
+diagnostics and selected provider facts. Each invocation runs without a shell
+and has a 60-second timeout and a 4 MiB output limit. A verified source or
+an admissible source blocked on unknown recovery ends the loop. Adapters must not log
 secrets to standard output because stdout is the JSON protocol. `metadata` is
 optional and is copied into the experiment round.
 
@@ -113,7 +116,7 @@ M1 should contain at least:
 - action incorrectly classified as observation;
 - missing provider catalog entry.
 
-Every task includes a reviewed expected effect manifest:
+For the study, prepare a reviewed expected effect manifest for each task. Include
 
 - observations;
 - validations or other evidence boundaries;

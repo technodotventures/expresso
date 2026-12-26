@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { foundation } from "./helpers.mjs";
+import { test, onTestFinished } from "bun:test";
 import { fixtureAdapter } from "../src/harness/adapters.mjs";
 import { loadTasks, runExperiment } from "../src/harness/run.mjs";
 
@@ -17,4 +21,40 @@ test("captures diagnostics and repair rounds in the generate-check-repair loop",
     result.results[0].rounds[0].diagnosticCodes,
     ["E202", "E203", "E205", "E106"],
   );
+});
+
+test("stops on an unknown contract and isolates the trusted catalog from adapters", async () => {
+  const { source, catalog } = await foundation();
+  const directory = await mkdtemp(resolve(tmpdir(), "expresso-experiment-"));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  catalog.operations["payments.refund"].recovery = {
+    mode: "unknown", evidence: { level: "unknown", source: "No contract." },
+  };
+  await Bun.write(resolve(directory, "providers.json"), JSON.stringify(catalog));
+  const result = await runExperiment({
+    tasksDirectory: directory,
+    tasks: [{ id: "unknown", surface: "expresso", prompt: "Refund", catalog: "providers.json" }],
+    adapter: {
+      name: "fixture",
+      generate(request) {
+        request.catalog.operations["payments.refund"].recovery.mode = "manual";
+        return source.replace("recovery reconcile", "recovery unknown");
+      },
+    },
+  });
+  assert.equal(result.results[0].status, "blocked");
+  assert.equal(result.results[0].rounds.length, 1);
+  assert.equal(result.totals.diagnosticFrequency.B206, 1);
+});
+
+test("rejects invalid rounds, duplicate tasks and missing fixture inputs", async () => {
+  const loaded = await loadTasks("experiments/tasks.json");
+  const adapter = fixtureAdapter(loaded.tasksDirectory);
+  for (const maxRounds of [0, 0.5, Infinity]) {
+    await assert.rejects(runExperiment({ ...loaded, adapter, maxRounds }), /positive integer/);
+  }
+  await assert.rejects(runExperiment({ ...loaded, adapter, tasks: [...loaded.tasks, ...loaded.tasks] }),
+    /Duplicate task/);
+  delete loaded.tasks[0].attemptFiles;
+  await assert.rejects(runExperiment({ ...loaded, adapter }), /attemptFiles/);
 });
