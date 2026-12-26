@@ -92,8 +92,13 @@ export async function executeAction(step, run) {
     });
   } catch (error) {
     if (error instanceof OutcomeUnknownError) throw await unknown(error.message, error);
-    await journal.append({ type: "ActionFailed", ...identity,
-      error: error instanceof Error ? error.message : String(error) });
+    try {
+      await journal.append({ type: "ActionFailed", ...identity,
+        error: error instanceof Error ? error.message : String(error) });
+    } catch (writeError) {
+      throw new RuntimeError("R003_JOURNAL", `Could not record the failure of '${operation}'.`, undefined,
+        { cause: new AggregateError([error, writeError], "Provider and journal both failed.") });
+    }
     throw error;
   }
   try {

@@ -202,6 +202,29 @@ test("rejects direct completion or failure without dispatch and recovered comple
   assert.equal(synthetic.inspect().dispatches, 1);
 });
 
+test("keeps both errors if the provider fails and the journal cannot record its failure", async () => {
+  const { request, synthetic } = await refundRequest();
+  const providerError = new Error("refund rejected");
+  const writeError = new Error("journal unavailable");
+  const journal = {
+    snapshot: () => request.journal.snapshot(),
+    /** @param {import("../src/runtime/journal.mjs").Entry} event */
+    append(event) {
+      if (event.type === "ActionFailed") throw writeError;
+      request.journal.append(event);
+    },
+  };
+  const providers = { ...request.providers, "payments.refund": () => { throw providerError; } };
+  await assert.rejects(execute({ ...request, journal, providers }), error =>
+    error instanceof RuntimeError && error.code === "R003_JOURNAL" && error.cause instanceof AggregateError
+    && error.cause.errors[0] === providerError && error.cause.errors[1] === writeError);
+  assert.equal(request.journal.snapshot().at(-1)?.type, "ActionDispatched");
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 0);
+  await assert.rejects(execute(request), OutcomeUnknownError);
+  assert.equal((await execute(request)).journal.at(-1)?.recovered, true);
+  assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
+});
+
 test("a journal outage after dispatch preserves the unknown outcome and both causes", async () => {
   for (const failingEvent of ["ActionOutcomeUnknown", "ActionCompleted"]) {
     const { request } = await refundRequest();

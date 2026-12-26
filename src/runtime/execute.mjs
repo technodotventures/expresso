@@ -7,18 +7,10 @@ import { RuntimeError, snapshot } from "./errors.mjs";
 import { executeAction } from "./actions.mjs";
 import { providerHandler, providerOutput, recoveryFor } from "./providers.mjs";
 
-/** @import { IR, ActionStep, ObservationStep } from "../compiler/compile.mjs" */
-/** @import { Catalog } from "../providers/catalog.mjs" */
-/** @import { Journal, Site } from "./journal.mjs" */
+/** @import { IR, ObservationStep } from "../compiler/compile.mjs" */
+/** @import { Journal } from "./journal.mjs" */
 /** @import { Values } from "./expressions.mjs" */
-/**
- * @typedef {{ executionId: string, structuralIdentity: string, providerIdentity?: unknown }} Context
- * @typedef {(input: Values, context: Context) => unknown} Handler
- * @typedef {Record<string, Handler>} Providers
- * @typedef {{ catalog: Catalog, providers: Providers, executionId: string, journal: Journal }} Host
- * @typedef {Host & { environment: Values, sites: Map<string, Site>,
- *   unplanned: (ActionStep | ObservationStep)[] }} Run
- */
+/** @import { Host, Run } from "./providers.mjs" */
 
 /** @type {WeakMap<Journal, Set<string>>} */
 const running = new WeakMap();
