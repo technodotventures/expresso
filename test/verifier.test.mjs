@@ -79,3 +79,40 @@ test("runtime IR verifier requires host grants independent of declarations", asy
   assert.equal(result.ok, false);
   assert.ok(result.diagnostics.some((item) => item.code === "I100"));
 });
+
+test("verifies catalog structure and recovery evidence even for in-memory callers", async () => {
+  const { parsed, compiled, catalog } = await foundation();
+  assert.ok(parsed.ast);
+  const refund = catalog.operations["payments.refund"];
+  for (const invalid of [
+    null,
+    { ...refund, capability: " " },
+    { ...refund, providerIdentity: {} },
+    { ...refund, recovery: { ...refund.recovery, evidence: { level: "unknown", source: "Unknown" } } },
+    { ...refund, recovery: { ...refund.recovery, operation: "constructor" } },
+    { ...refund, recovery: { ...refund.recovery, mode: "manual" } },
+  ]) {
+    const broken = structuredClone(catalog);
+    Object.assign(broken.operations, { "payments.refund": invalid });
+    assert.equal(verifyProgram(parsed.ast, broken).ok, false);
+    assert.equal(verifyIR(compiled.ir, broken).ok, false);
+  }
+});
+
+test("rejects shadowing, blank labels, undeclared input and unrelated observations", async () => {
+  const { catalog, source } = await foundation();
+  for (const [program, code] of [
+    [source.replace("let proposal", "let input"), "E109"],
+    [source.replace("let refund", "let proposal"), "E109"],
+    [source.replace("issue-refund", " "), "E104"],
+    [source.replace("input.case_id", "input.typo"), "E110"],
+    [source.replace("let refund", 'let other = observe "other" ai.propose_refund {} let refund')
+      .replace("reason: proposal.reason", "reason: { text: other.reason }"), "E208"],
+  ]) {
+    const { ast } = parse(program);
+    assert.ok(ast);
+    const result = verifyProgram(ast, catalog);
+    assert.ok(result.diagnostics.some(item => item.code === code), code);
+    assert.equal(result.executable, false);
+  }
+});

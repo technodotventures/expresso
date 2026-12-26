@@ -71,7 +71,7 @@ let proposal = observe "propose-refund" ai.propose_refund {
 
 Requirements:
 
-- the label is a string literal and is unique in the workflow;
+- the label is a nonblank string literal and is unique in the workflow;
 - the operation exists in the provider catalog;
 - the operation kind is `observation`;
 - the operation appears in the workflow's declared grants;
@@ -104,10 +104,11 @@ let refund = validate proposal {
 
 Requirements:
 
-- the source binding already exists;
+- the source binding already exists and the new name is unique;
 - at least one deterministic `require` is present;
 - all requirements evaluate to true at runtime;
-- the returned value uses only available deterministic expressions.
+- the return value may use the named source, literals, input and earlier
+  validated values. Validate other observations separately.
 
 Semantics:
 

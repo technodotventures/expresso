@@ -1,85 +1,78 @@
-export const PROVENANCE = Object.freeze({
-  literal: "literal",
-  input: "input",
-  observed: "observed",
-  validated: "validated",
-  derived: "derived",
-  unknown: "unknown",
-});
+import { diagnostic } from "../core/diagnostics.mjs";
 
+/** @import { Diagnostic } from "../core/diagnostics.mjs" */
+/** @import { Expression, Schema } from "../language/model.d.ts" */
+/**
+ * @typedef {{provenance: string, tainted: boolean, stable: boolean, sources?: string[],
+ *    stabilityReason?: string, evidence?: string}} Binding
+ */
+
+/** @param {"literal" | "input" | "observed" | "validated" | "unknown"} kind @returns {Binding} */
 export function baseBinding(kind) {
-  switch (kind) {
-    case PROVENANCE.literal:
-      return { provenance: kind, tainted: false, stable: true };
-    case PROVENANCE.input:
-      return { provenance: kind, tainted: false, stable: true };
-    case PROVENANCE.observed:
-      return {
-        provenance: kind,
-        tainted: true,
-        stable: true,
-        stabilityReason: "committed-before-use",
-      };
-    case PROVENANCE.validated:
-      return {
-        provenance: kind,
-        tainted: false,
-        stable: true,
-        evidence: "deterministic-validation",
-      };
-    default:
-      return { provenance: PROVENANCE.unknown, tainted: true, stable: false };
-  }
-}
-
-export function mergeBindings(bindings) {
-  if (bindings.length === 0) return baseBinding(PROVENANCE.literal);
   return {
-    provenance: PROVENANCE.derived,
-    tainted: bindings.some((item) => item.tainted),
-    stable: bindings.every((item) => item.stable),
-    sources: [...new Set(bindings.flatMap((item) => (
-      item.sources ?? [item.provenance]
-    )))],
+    provenance: kind,
+    tainted: kind === "observed" || kind === "unknown",
+    stable: kind !== "unknown",
+    ...(kind === "observed" && { stabilityReason: "committed-before-use" }),
+    ...(kind === "validated" && { evidence: "deterministic-validation" }),
   };
 }
 
-export function expressionBinding(expression, environment, diagnostics, makeDiagnostic) {
-  if (!expression) return baseBinding(PROVENANCE.unknown);
-  switch (expression.type) {
-    case "Literal":
-      return baseBinding(PROVENANCE.literal);
-    case "Reference": {
-      const root = expression.path[0];
-      const binding = environment.get(root);
-      if (!binding) {
-        diagnostics.push(makeDiagnostic({
-          code: "E110",
-          message: `Unknown value '${root}'.`,
-          location: expression.location,
-          repair: "Reference workflow input or a value bound by an earlier step.",
-        }));
-        return baseBinding(PROVENANCE.unknown);
+/** @param {Binding[]} bindings @returns {Binding} */
+function mergeBindings(bindings) {
+  if (bindings.length === 0) return baseBinding("literal");
+  return {
+    provenance: "derived",
+    tainted: bindings.some(item => item.tainted),
+    stable: bindings.every(item => item.stable),
+    sources: [...new Set(bindings.flatMap(item => item.sources ?? [item.provenance]))],
+  };
+}
+
+/**
+ * @param {Map<string, Binding>} environment
+ * @param {Schema} schema
+ * @param {Diagnostic[]} diagnostics
+ */
+export function expressionAnalyzer(environment, schema, diagnostics) {
+  /** @param {Expression} expression @param {string} [validating] @returns {Binding} */
+  function analyze(expression, validating) {
+    switch (expression.type) {
+      case "Literal":
+        return baseBinding("literal");
+      case "Reference": {
+        const [root, field] = expression.path;
+        const binding = environment.get(root);
+        if (!binding || (root === "input" && field && !Object.hasOwn(schema.fields, field))) {
+          diagnostics.push(diagnostic({
+            code: "E110",
+            message: `Unknown value '${expression.path.join(".")}'.`,
+            location: expression.location,
+            repair: "Reference a declared input field or a value bound by an earlier step.",
+          }));
+          return baseBinding("unknown");
+        }
+        if (validating && binding.tainted && root !== validating) {
+          diagnostics.push(diagnostic({
+            code: "E208",
+            message: `Validation of '${validating}' cannot discharge observation '${root}'.`,
+            repair: `Validate '${root}' separately before returning it.`,
+            location: expression.location,
+          }));
+        }
+        return binding;
       }
-      return binding;
+      case "RecordExpression":
+        return mergeBindings(Object.values(expression.fields).map(value => analyze(value, validating)));
+      case "BinaryExpression":
+        return mergeBindings([analyze(expression.left, validating), analyze(expression.right, validating)]);
+      default:
+        diagnostics.push(diagnostic({
+          code: "E111", message: "Unsupported expression node.",
+          repair: "Use a literal, reference, record or comparison.",
+        }));
+        return baseBinding("unknown");
     }
-    case "RecordExpression":
-      return mergeBindings(
-        Object.values(expression.fields).map((value) => (
-          expressionBinding(value, environment, diagnostics, makeDiagnostic)
-        )),
-      );
-    case "BinaryExpression":
-      return mergeBindings([
-        expressionBinding(expression.left, environment, diagnostics, makeDiagnostic),
-        expressionBinding(expression.right, environment, diagnostics, makeDiagnostic),
-      ]);
-    default:
-      diagnostics.push(makeDiagnostic({
-        code: "E111",
-        message: `Unsupported expression node '${expression.type}'.`,
-        location: expression.location,
-      }));
-      return baseBinding(PROVENANCE.unknown);
   }
+  return analyze;
 }

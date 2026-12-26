@@ -1,36 +1,55 @@
-import {
-  diagnostic,
-  resultFromDiagnostics,
-} from "../core/diagnostics.mjs";
-import { operationFromCatalog } from "../providers/catalog.mjs";
-import {
-  PROVENANCE,
-  baseBinding,
-  expressionBinding,
-} from "./provenance.mjs";
+import { diagnostic, resultFromDiagnostics } from "../core/diagnostics.mjs";
+import { isNonempty } from "../language/grammar.mjs";
+import { actionRecovery, validateCatalog } from "../providers/catalog.mjs";
+import { baseBinding, expressionAnalyzer } from "./provenance.mjs";
 
-const RECOVERY_MODES = new Set([
-  "idempotent_retry",
-  "reconcile",
-  "manual",
-  "unknown",
-]);
+/** @import { Issue } from "../core/diagnostics.mjs" */
+/** @import { Workflow, Observe, Action } from "../language/model.d.ts" */
+/** @import { Catalog } from "../providers/catalog.mjs" */
 
+/** @param {Workflow} ast @param {Catalog} catalog */
 export function verifyProgram(ast, catalog) {
-  const diagnostics = [];
-  const environment = new Map([["input", baseBinding(PROVENANCE.input)]]);
+  const { diagnostics } = validateCatalog(catalog);
+  const environment = new Map([["input", baseBinding("input")]]);
   const labels = new Set();
   const declaredGrants = new Set(ast.grants);
+  /** @type {Set<string>} */
   const requiredRuntimeGrants = new Set();
+  const analyze = expressionAnalyzer(environment, ast.input, diagnostics);
 
-  const add = (item) => diagnostics.push(diagnostic(item));
-  const analyze = (expression) => (
-    expressionBinding(expression, environment, diagnostics, diagnostic)
-  );
+  /** @param {Issue} item */
+  const add = item => diagnostics.push(diagnostic(item));
 
-  for (const statement of ast.statements) {
-    if (statement.label) {
-      if (labels.has(statement.label)) {
+  if (!diagnostics.length) {
+    for (const statement of ast.statements) check(statement);
+  }
+
+  return {
+    ...resultFromDiagnostics(diagnostics),
+    analysis: {
+      declaredGrants: [...declaredGrants],
+      requiredRuntimeGrants: [...requiredRuntimeGrants],
+      variables: Object.fromEntries(environment),
+    },
+  };
+
+  /** @param {Workflow["statements"][number]} statement */
+  function check(statement) {
+    if (statement.type !== "Action" && (environment.has(statement.binding)
+        || statement.binding === "true" || statement.binding === "false")) {
+      add({
+        code: "E109", message: `Binding '${statement.binding}' is reserved or already defined.`,
+        location: statement.location, repair: "Use a unique binding other than input, true or false.",
+      });
+    }
+
+    if (statement.type !== "Validate") {
+      if (!isNonempty(statement.label)) {
+        add({
+          code: "E104", message: "An operation label cannot be blank.",
+          location: statement.location, repair: "Use a nonempty stable label.",
+        });
+      } else if (labels.has(statement.label)) {
         add({
           code: "E100",
           message: `Operation label '${statement.label}' is duplicated.`,
@@ -42,17 +61,10 @@ export function verifyProgram(ast, catalog) {
     }
 
     if (statement.type === "Observe") {
-      const operation = checkOperation({
-        statement,
-        expectedKind: "observation",
-        catalog,
-        declaredGrants,
-        diagnostics,
-      });
+      checkOperation(statement);
       analyze(statement.input);
-      if (operation) requiredRuntimeGrants.add(statement.operation);
-      environment.set(statement.binding, baseBinding(PROVENANCE.observed));
-      continue;
+      environment.set(statement.binding, baseBinding("observed"));
+      return;
     }
 
     if (statement.type === "Validate") {
@@ -80,152 +92,132 @@ export function verifyProgram(ast, catalog) {
         });
       }
       for (const requirement of statement.requirements) analyze(requirement);
-      analyze(statement.value);
-      environment.set(statement.binding, baseBinding(PROVENANCE.validated));
-      continue;
+      analyze(statement.value, statement.source);
+      environment.set(statement.binding, baseBinding("validated"));
+      return;
     }
 
-    if (statement.type === "Action") {
-      const operation = checkOperation({
-        statement,
-        expectedKind: "action",
-        catalog,
-        declaredGrants,
-        diagnostics,
+    const operation = checkOperation(statement);
+
+    if (!statement.identity) {
+      add({
+        code: "E201",
+        message: `Action '${statement.label}' is missing provider identity.`,
+        location: statement.location,
+        repair: "Add identity <expression over workflow input or validated data>.",
       });
-      if (operation) requiredRuntimeGrants.add(statement.operation);
-
-      if (!statement.identity) {
+    } else {
+      const identity = analyze(statement.identity);
+      if (identity.tainted || !identity.stable) {
         add({
-          code: "E201",
-          message: `Action '${statement.label}' is missing provider identity.`,
-          location: statement.location,
-          repair: "Add identity <expression over workflow input or validated data>.",
-        });
-      } else {
-        const identity = analyze(statement.identity);
-        if (identity.tainted || !identity.stable) {
-          add({
-            code: "E202",
-            message: `Action '${statement.label}' derives identity from uncertain or unstable data.`,
-            location: statement.identity.location,
-            repair: "Derive identity from workflow input or a value discharged by validate.",
-            details: {
-              provenance: identity.provenance,
-              tainted: identity.tainted,
-              stable: identity.stable,
-            },
-          });
-        }
-      }
-
-      if (!statement.input) {
-        add({
-          code: "E207",
-          message: `Action '${statement.label}' is missing input.`,
-          location: statement.location,
-          repair: "Add input { ... } using untainted workflow values.",
-        });
-      }
-      const input = analyze(statement.input);
-      if (input.tainted) {
-        add({
-          code: "E203",
-          message: `Observed data reaches action '${statement.label}' without validation.`,
-          location: statement.input?.location ?? statement.location,
-          repair: "Pass the observed value through validate before using it as action input.",
-        });
-      }
-
-      if (!statement.recovery || !RECOVERY_MODES.has(statement.recovery)) {
-        add({
-          code: "E204",
-          message: `Action '${statement.label}' must declare a recognized recovery mode.`,
-          location: statement.location,
-          repair: "Use the provider contract's mode, or recovery unknown when no verified source exists.",
-        });
-      } else if (operation && statement.recovery !== operation.recovery.mode) {
-        add({
-          code: "E205",
-          message: `Action '${statement.label}' declares '${statement.recovery}' but provider contract requires '${operation.recovery.mode}'.`,
-          location: statement.location,
-          repair: operation.recovery.mode === "unknown"
-            ? "Use recovery unknown; execution will remain blocked until provider semantics are established."
-            : `Use recovery ${operation.recovery.mode}; do not infer a different provider guarantee.`,
+          code: "E202",
+          message: `Action '${statement.label}' derives identity from uncertain or unstable data.`,
+          location: statement.identity.location,
+          repair: "Derive identity from workflow input or a value discharged by validate.",
           details: {
-            contractEvidence: operation.recovery.evidence,
+            provenance: identity.provenance,
+            tainted: identity.tainted,
+            stable: identity.stable,
           },
         });
       }
+    }
 
-      if (statement.recovery === "unknown" || operation?.recovery.mode === "unknown") {
+    if (!statement.input) {
+      add({
+        code: "E207",
+        message: `Action '${statement.label}' is missing input.`,
+        location: statement.location,
+        repair: "Add input { ... } using untainted workflow values.",
+      });
+    }
+    if (statement.input && analyze(statement.input).tainted) {
+      add({
+        code: "E203",
+        message: `Observed data reaches action '${statement.label}' without validation.`,
+        location: statement.input?.location ?? statement.location,
+        repair: "Pass the observed value through validate before using it as action input.",
+      });
+    }
+
+    if (!statement.recovery || !actionRecovery.has(statement.recovery)) {
+      add({
+        code: "E204",
+        message: `Action '${statement.label}' must declare a recognized recovery mode.`,
+        location: statement.location,
+        repair: "Use the provider contract's mode, or recovery unknown when no verified source exists.",
+      });
+    } else if (operation && statement.recovery !== operation.recovery.mode) {
+      add({
+        code: "E205",
+        message: `Action '${statement.label}' declares '${statement.recovery}' but provider contract requires '${operation.recovery.mode}'.`,
+        location: statement.location,
+        repair: operation.recovery.mode === "unknown"
+          ? "Use recovery unknown; execution will remain blocked until provider semantics are established."
+          : `Use recovery ${operation.recovery.mode}; do not infer a different provider guarantee.`,
+        details: {
+          contractEvidence: operation.recovery.evidence,
+        },
+      });
+    }
+
+    if (statement.recovery === "unknown" || operation?.recovery.mode === "unknown") {
+      add({
+        code: "B206",
+        severity: "blocker",
+        message: `Action '${statement.label}' has unknown recovery semantics and cannot execute.`,
+        location: statement.location,
+        repair: "Attach an authoritative or conformance-tested provider contract before execution.",
+      });
+    }
+
+    const reconcileOperation = operation?.recovery.operation;
+    if (reconcileOperation) {
+      requiredRuntimeGrants.add(reconcileOperation);
+      if (!declaredGrants.has(reconcileOperation)) {
         add({
-          code: "B206",
-          severity: "blocker",
-          message: `Action '${statement.label}' has unknown recovery semantics and cannot execute.`,
+          code: "E106",
+          message: `Recovery for '${statement.label}' requires undeclared grant '${reconcileOperation}'.`,
           location: statement.location,
-          repair: "Attach an authoritative or conformance-tested provider contract before execution.",
+          repair: `Add ${reconcileOperation} to grants.`,
         });
-      }
-
-      const reconcileOperation = operation?.recovery.operation;
-      if (reconcileOperation) {
-        requiredRuntimeGrants.add(reconcileOperation);
-        if (!declaredGrants.has(reconcileOperation)) {
-          add({
-            code: "E106",
-            message: `Recovery for '${statement.label}' requires undeclared grant '${reconcileOperation}'.`,
-            location: statement.location,
-            repair: `Add ${reconcileOperation} to grants.`,
-          });
-        }
       }
     }
   }
 
-  return { ...resultFromDiagnostics(diagnostics),
-    analysis: {
-      declaredGrants: [...declaredGrants],
-      requiredRuntimeGrants: [...requiredRuntimeGrants],
-      variables: Object.fromEntries(environment),
-    },
-  };
-}
-
-function checkOperation({
-  statement,
-  expectedKind,
-  catalog,
-  declaredGrants,
-  diagnostics,
-}) {
-  const operation = operationFromCatalog(catalog, statement.operation);
-  if (!operation) {
-    diagnostics.push(diagnostic({
-      code: "E101",
-      message: `Unknown provider operation '${statement.operation}'.`,
-      location: statement.location,
-      repair: "Choose an operation from the verified provider catalog.",
-    }));
-    return null;
+  /** @param {Action | Observe} statement */
+  function checkOperation(statement) {
+    const expectedKind = statement.type === "Action" ? "action" : "observation";
+    const operation = Object.hasOwn(catalog.operations, statement.operation)
+      ? catalog.operations[statement.operation] : null;
+    if (!operation) {
+      add({
+        code: "E101",
+        message: `Unknown provider operation '${statement.operation}'.`,
+        location: statement.location,
+        repair: "Choose an operation from the verified provider catalog.",
+      });
+      return null;
+    }
+    if (operation.kind !== expectedKind) {
+      add({
+        code: "E102",
+        message: `'${statement.operation}' is ${operation.kind}, not ${expectedKind}.`,
+        location: statement.location,
+        repair: expectedKind === "action"
+          ? "Call consequential operations only with action."
+          : "Call externally determined reads only with observe.",
+      });
+    }
+    if (!declaredGrants.has(statement.operation)) {
+      add({
+        code: "E103",
+        message: `Operation '${statement.operation}' is not declared in grants.`,
+        location: statement.location,
+        repair: `Add ${statement.operation} to the workflow grants block.`,
+      });
+    }
+    requiredRuntimeGrants.add(statement.operation);
+    return operation;
   }
-  if (operation.kind !== expectedKind) {
-    diagnostics.push(diagnostic({
-      code: "E102",
-      message: `'${statement.operation}' is ${operation.kind}, not ${expectedKind}.`,
-      location: statement.location,
-      repair: expectedKind === "action"
-        ? "Call consequential operations only with action."
-        : "Call externally determined reads only with observe.",
-    }));
-  }
-  if (!declaredGrants.has(statement.operation)) {
-    diagnostics.push(diagnostic({
-      code: "E103",
-      message: `Operation '${statement.operation}' is not declared in grants.`,
-      location: statement.location,
-      repair: `Add ${statement.operation} to the workflow grants block.`,
-    }));
-  }
-  return operation;
 }

@@ -32,7 +32,9 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 | `E101` | Unknown provider operation |
 | `E102` | Observation/action kind mismatch |
 | `E103` | Operation absent from declared grants |
+| `E104` | Empty operation label |
 | `E106` | Reconciliation grant missing |
+| `E109` | Reserved or duplicate binding |
 | `E110` | Unknown value |
 | `E111` | Unsupported expression node |
 | `E200` | Validation has no deterministic requirement |
@@ -44,6 +46,7 @@ Codes are stable interfaces for people, tests, and AI repair adapters.
 | `E205` | Recovery contradicts provider contract |
 | `B206` | Recovery unknown; execution blocked |
 | `E207` | Action input missing |
+| `E208` | Validation returns a different unvalidated observation |
 
 ## Runtime IR
 

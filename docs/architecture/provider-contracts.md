@@ -47,6 +47,10 @@ provider integration.
 The model receives a minimized catalog containing kind, capability, identity,
 and recovery data. It may select those facts but may not synthesize alternatives.
 
+Every evidence entry names a source. An unknown evidence level requires
+unknown recovery. Only `reconcile` names a lookup operation, which must be
+a repeatable observation so interrupted recovery can resume.
+
 When the catalog says `unknown`, the language can express:
 
 ```expresso
