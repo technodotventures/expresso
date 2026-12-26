@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { isNonempty } from "../language/grammar.mjs";
 import { verifyIR } from "../verifier/ir-verifier.mjs";
 import { readHistory } from "./journal.mjs";
-import { evaluate, evaluateRecord, isValue, validateInput } from "./expressions.mjs";
+import { evaluate, evaluateRecord, validateInput } from "./expressions.mjs";
 import { RuntimeError, snapshot } from "./errors.mjs";
 import { executeAction } from "./actions.mjs";
 import { providerHandler, providerOutput, recoveryFor } from "./providers.mjs";
@@ -100,12 +100,7 @@ async function observe(step, { catalog, providers, environment, executionId, jou
     throw new RuntimeError("R202_OBSERVATION_PLAN_DRIFT",
       `Observation plan for '${step.label}' changed after planning.`);
   }
-  if (last?.type === "ObservationCommitted") {
-    if (!isValue(last.output)) {
-      throw new RuntimeError("R003_JOURNAL", `Invalid committed observation '${step.label}'.`);
-    }
-    return last.output;
-  }
+  if (last?.type === "ObservationCommitted") return last.output;
   if (planned && recovery !== "repeatable") {
     throw new RuntimeError("R203_OBSERVATION_RECOVERY",
       `Observation '${step.label}' cannot repeat automatically.`, { recovery });
@@ -117,9 +112,6 @@ async function observe(step, { catalog, providers, environment, executionId, jou
   }
   const result = await handler(structuredClone(frozenInput), { executionId, structuralIdentity });
   const output = providerOutput(result, operation);
-  if (!isValue(output)) {
-    throw new RuntimeError("R301_PROVIDER_RESULT", `Invalid observation result from '${operation}'.`);
-  }
   await journal.append({ type: "ObservationCommitted", structuralIdentity, operation, output });
   return output;
 }

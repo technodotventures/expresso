@@ -1,4 +1,5 @@
 import { RuntimeError, snapshot } from "./errors.mjs";
+import { isValue } from "./expressions.mjs";
 
 /** @import { ActionStep, ObservationStep } from "../compiler/compile.mjs" */
 /** @import { Catalog } from "../providers/catalog.mjs" */
@@ -15,7 +16,11 @@ import { RuntimeError, snapshot } from "./errors.mjs";
 
 /** @param {unknown} value @param {string} operation */
 export function providerOutput(value, operation) {
-  return snapshot(value, "R301_PROVIDER_RESULT", `Unserializable result from '${operation}'.`);
+  const output = snapshot(value, "R301_PROVIDER_RESULT", `Unserializable result from '${operation}'.`);
+  if (!isValue(output)) {
+    throw new RuntimeError("R301_PROVIDER_RESULT", `Invalid result from '${operation}'.`);
+  }
+  return output;
 }
 
 /** @param {Catalog} catalog @param {string} operation */

@@ -237,3 +237,25 @@ test("manual recovery preserves a durable reason and rejects empty reasons on re
   assert.equal(new OutcomeUnknownError(" ").message, "Provider outcome is unknown.");
   assert.equal(synthetic.inspect().providerDispatches.refunds, 1);
 });
+
+test("requires a durable receipt before later effects, including after a lookup or restart", async () => {
+  const cycle = {};
+  Object.assign(cycle, { cycle });
+  for (const receipt of [undefined, null, NaN, Infinity, 1n, new Date(), new Map(), { id: undefined }, cycle]) {
+    const { request, synthetic } = await customerRequest(false);
+    request.providers["payments.refund"] = () => receipt;
+    await assert.rejects(execute(request), { code: "R301_PROVIDER_RESULT" });
+    assert.equal(request.journal.snapshot().at(-1)?.type, "ActionOutcomeUnknown");
+    request.providers["payments.lookup_refund"] = () => ({ found: true, result: receipt });
+    await assert.rejects(execute(request), OutcomeUnknownError);
+    const entries = request.journal.snapshot();
+    const dispatch = entries.find(entry => entry.type === "ActionDispatched");
+    assert.ok(dispatch);
+    for (const recovered of [true, false]) {
+      const restored = new MemoryJournal(entries.slice(0, entries.indexOf(dispatch) + 1));
+      restored.append({ ...dispatch, type: "ActionCompleted", recovered, output: receipt });
+      await assert.rejects(execute({ ...request, journal: restored }), { code: "R003_JOURNAL" });
+    }
+    assert.deepEqual(synthetic.inspect().providerDispatches, { refunds: 0, confirmations: 0, tickets: 0 });
+  }
+});

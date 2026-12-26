@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { isNonempty } from "../language/grammar.mjs";
 import { RuntimeError, snapshot } from "./errors.mjs";
+import { isValue } from "./expressions.mjs";
 
 /** @import { Step } from "../compiler/compile.mjs" */
 /** @import { Values } from "./expressions.mjs" */
@@ -91,7 +92,10 @@ export async function readHistory(journal, executionId, steps) {
       checkActionEvent(site, entry, step.label);
     } else if (entry.type !== "ObservationCommitted") invalidHistory();
     site.last = entry;
-    if (entry.type === "ActionCompleted" || entry.type === "ObservationCommitted") index++;
+    if (entry.type === "ActionCompleted" || entry.type === "ObservationCommitted") {
+      if (!isValue(entry.output)) invalidHistory();
+      index++;
+    }
   }
   return { entries, sites, unplanned: ordered.slice(sites.size), complete: index === ordered.length };
 }
@@ -118,7 +122,6 @@ function checkActionEvent({ plan, last }, entry, label) {
     case "ActionCompleted":
       if (entry.recovered === true) {
         if (plan.recovery !== "reconcile" && plan.recovery !== "manual") invalidHistory();
-        if (entry.output == null) invalidHistory();
       } else if (entry.recovered !== false || last.type !== "ActionDispatched") invalidHistory();
       break;
     default:

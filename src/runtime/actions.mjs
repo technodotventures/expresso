@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { isNonempty, isRecord } from "../language/grammar.mjs";
-import { OutcomeUnknownError, RuntimeError } from "./errors.mjs";
-import { evaluate, evaluateRecord } from "./expressions.mjs";
+import { OutcomeUnknownError, RuntimeError, snapshot } from "./errors.mjs";
+import { evaluate, evaluateRecord, isValue } from "./expressions.mjs";
 import { providerHandler, providerOutput, recoveryFor } from "./providers.mjs";
 
 /** @import { ActionStep } from "../compiler/compile.mjs" */
@@ -56,11 +56,11 @@ export async function executeAction(step, run) {
         structural_identity: structuralIdentity,
         original_input: planned.input,
       }), { executionId, structuralIdentity: `${structuralIdentity}/reconcile` });
-      recovered = providerOutput(response, recoveryOperation);
+      recovered = snapshot(response, "R301_PROVIDER_RESULT", `Unserializable result from '${recoveryOperation}'.`);
     } catch (cause) {
       throw await unknown(`Reconciliation '${recoveryOperation}' did not establish the action's outcome.`, cause);
     }
-    if (isRecord(recovered) && recovered.found === true && recovered.result != null
+    if (isRecord(recovered) && recovered.found === true && isValue(recovered.result)
         && Object.keys(recovered).length === 2) {
       await complete(recovered.result, true);
       return;
