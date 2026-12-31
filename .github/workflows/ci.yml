@@ -1,8 +1,8 @@
-name: CI
+name: Release compatibility
 
+# The routine check runs on Dev. Keep the platform matrix separate from publication.
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
