@@ -39,6 +39,10 @@ Do not invent placeholder legal URLs or email addresses.
 
 ## 2. Verify the candidate
 
+For maintainers, `techno-run expresso check` runs the verification suite on Dev
+at the pushed commit. GitHub Actions is disabled. The separate compatibility
+matrix and registry workflow do not run on pushes or pull requests.
+
 From a clean checkout on the release commit:
 
 ```bash
